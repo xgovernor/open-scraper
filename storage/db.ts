@@ -73,12 +73,11 @@ async function addRowsChunk(rows: StoredRow[]): Promise<{ saved: number; duplica
         saved++;
         resolve();
       };
-      r.onerror = () => {
+      r.onerror = (event) => {
         const err = r.error;
         if (err && err.name === 'ConstraintError') {
+          event.preventDefault();
           duplicates++;
-          // prevent transaction abort on constraint error
-          const e = r.error as unknown as { preventDefault?: () => void };
           resolve();
           return;
         }
@@ -113,10 +112,11 @@ export async function addRows(rows: StoredRow[]): Promise<{ saved: number; dupli
 export async function getSessionRows(sessionId: string, limit = 100): Promise<StoredRow[]> {
   const db = await openDb();
   const tx = db.transaction('rows', 'readonly');
-  const index = tx.objectStore('rows').index('by_session');
+  const index = tx.objectStore('rows').index('by_session_page');
   const rows: StoredRow[] = [];
+  const range = IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER]);
   await new Promise<void>((resolve, reject) => {
-    const reqCursor = index.openCursor(IDBKeyRange.only(sessionId));
+    const reqCursor = index.openCursor(range, 'prev');
     reqCursor.onsuccess = () => {
       const cursor = reqCursor.result;
       if (!cursor || rows.length >= limit) {
@@ -130,7 +130,7 @@ export async function getSessionRows(sessionId: string, limit = 100): Promise<St
   });
   await txDone(tx);
   db.close();
-  return rows;
+  return rows.reverse();
 }
 
 export async function getAllSessionRows(sessionId: string): Promise<StoredRow[]> {

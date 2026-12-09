@@ -1,9 +1,13 @@
 import type { FieldDef, SessionState, StoredRow } from '../shared/types';
 
-function csvEscape(value: string): string {
+export function csvEscape(value: string): string {
   const s = String(value ?? '');
   if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
   return s;
+}
+
+export function csvHeaderLine(fields: FieldDef[]): string {
+  return ['sourceUrl', ...fields.map((f) => f.name)].map(csvEscape).join(',') + '\n';
 }
 
 export function rowsToCsv(rows: StoredRow[], fields: FieldDef[], includeHeader = true): string {

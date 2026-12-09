@@ -13,12 +13,51 @@ export interface PingResult {
 
 export type FieldKind = 'text' | 'link' | 'image' | 'attribute';
 
+export interface AncestorSignature {
+  tag: string;
+  id?: string;
+  classes: string[];
+  role?: string;
+}
+
+export interface ElementDna {
+  version: 1;
+  tag: string;
+  id?: string;
+  classes: string[];
+  role?: string;
+  type?: string;
+  rel?: string;
+  ariaLabel?: string;
+  title?: string;
+  name?: string;
+  dataAttrs: Record<string, string>;
+  hrefPattern?: string;
+  text?: string;
+  textTokens: string[];
+  nthFromStart: number;
+  nthFromEnd: number;
+  ancestors: AncestorSignature[];
+  primarySelector: string;
+  fallbackSelector: string;
+}
+
+export interface ContainerDna {
+  version: 1;
+  itemTag: string;
+  itemClasses: string[];
+  parentDna: ElementDna;
+  childTags: string[];
+  primarySelector: string;
+}
+
 export interface FieldDef {
   id: string;
   name: string;
   kind: FieldKind;
   selector: string;
   attribute?: string;
+  dna?: ElementDna;
 }
 
 export interface ScrapedRow {
@@ -27,6 +66,7 @@ export interface ScrapedRow {
 
 export interface SelectionPreview {
   itemSelector: string;
+  itemDna?: ContainerDna;
   itemCount: number;
   fields: FieldDef[];
   rows: ScrapedRow[];
@@ -41,6 +81,7 @@ export interface SessionDraft {
   sourceUrl: string;
   pageTitle: string;
   itemSelector: string;
+  itemDna?: ContainerDna;
   fields: FieldDef[];
   dedupeKeyFieldId: string | null;
   previewRows: ScrapedRow[];
@@ -64,7 +105,9 @@ export interface SessionConfig {
   startUrl: string;
   urlTemplate?: string;
   nextSelector?: string;
+  nextDna?: ElementDna;
   itemSelector: string;
+  itemDna?: ContainerDna;
   fields: FieldDef[];
   dedupeKeyFieldId: string | null;
   config: CrawlConfig;

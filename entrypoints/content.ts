@@ -1,12 +1,27 @@
-import { PROTOCOL_VERSION, type BackgroundToContentMessage, type DashboardExtractPageResponse as ContentExtractPageResponse, type DashboardNextResponse as ContentNextResponse, type ContentToBackgroundResponse, type ContentPickerResultMessage } from '../shared/protocol';
-import { buildSelectionPreview, extractRows } from '../core/extract';
+import {
+  PROTOCOL_VERSION,
+  type BackgroundToContentMessage,
+  type ContentPickerResultMessage,
+  type ContentToBackgroundResponse,
+  type DashboardAutoInspectResponse,
+  type DashboardExtractPageResponse as ContentExtractPageResponse,
+  type DashboardHighlightResponse,
+  type DashboardNextResponse as ContentNextResponse
+} from '../shared/protocol';
+import { autoInspectPage, buildSelectionPreview, extractRows, findItemsWithHealing } from '../core/extract';
+import { captureElementDna, resolveNextButton } from '../core/dna';
+import { normalizeText } from '../core/normalize';
+import { isElementDisabled, selectorForNextButton } from '../core/selector';
+import type { ContainerDna, ElementDna } from '../shared/types';
 
 const HOVER_OUTLINE = '2px solid #2f7df6';
 const SELECTED_OUTLINE = '2px solid #1f7a4d';
 
 let pickerActive = false;
+let pickerMode: 'item' | 'next' = 'item';
 let hovered: Element[] = [];
 let selected: Element[] = [];
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let overlay: HTMLDivElement | null = null;
 
 function clearOutlined(items: Element[]) {
@@ -14,29 +29,34 @@ function clearOutlined(items: Element[]) {
 }
 
 function clearHighlights() {
+  if (highlightTimer) {
+    clearTimeout(highlightTimer);
+    highlightTimer = undefined;
+  }
   clearOutlined(hovered);
   clearOutlined(selected);
   hovered = [];
   selected = [];
 }
 
-function ensureOverlay() {
-  if (overlay) return overlay;
-  overlay = document.createElement('div');
-  overlay.style.position = 'fixed';
-  overlay.style.zIndex = '2147483647';
-  overlay.style.top = '12px';
-  overlay.style.right = '12px';
-  overlay.style.maxWidth = '320px';
-  overlay.style.padding = '10px 12px';
-  overlay.style.background = '#17211a';
-  overlay.style.color = '#fff';
-  overlay.style.font = '12px/1.4 ui-sans-serif, system-ui, sans-serif';
-  overlay.style.borderRadius = '8px';
-  overlay.style.boxShadow = '0 6px 20px rgba(0,0,0,.25)';
-  overlay.style.pointerEvents = 'none';
-  overlay.textContent = 'OpenScrape picker: hover an item, click to select. Esc to cancel.';
-  document.documentElement.appendChild(overlay);
+function ensureOverlay(text: string) {
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.style.position = 'fixed';
+    overlay.style.zIndex = '2147483647';
+    overlay.style.top = '12px';
+    overlay.style.right = '12px';
+    overlay.style.maxWidth = '340px';
+    overlay.style.padding = '10px 12px';
+    overlay.style.background = '#17211a';
+    overlay.style.color = '#fff';
+    overlay.style.font = '12px/1.4 ui-sans-serif, system-ui, sans-serif';
+    overlay.style.borderRadius = '8px';
+    overlay.style.boxShadow = '0 6px 20px rgba(0,0,0,.25)';
+    overlay.style.pointerEvents = 'none';
+    document.documentElement.appendChild(overlay);
+  }
+  overlay.textContent = text;
   return overlay;
 }
 
@@ -57,17 +77,47 @@ function highlight(items: Element[], outline: string) {
   for (const el of items) (el as HTMLElement).style.outline = outline;
 }
 
+function flashSelector(itemSelector: string, scrollIntoView = false): number {
+  clearHighlights();
+  let items: Element[] = [];
+  try {
+    items = Array.from(document.querySelectorAll(itemSelector));
+  } catch {
+    items = [];
+  }
+  selected = items.slice(0, 50);
+  highlight(selected, SELECTED_OUTLINE);
+  if (scrollIntoView && selected[0]) {
+    try {
+      selected[0].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch {
+      // ignore
+    }
+  }
+  highlightTimer = setTimeout(() => {
+    clearOutlined(selected);
+    selected = [];
+    highlightTimer = undefined;
+  }, 1800);
+  return items.length;
+}
+
 function onMove(event: MouseEvent) {
   if (!pickerActive) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   if (overlay && target === overlay) return;
   clearOutlined(hovered);
-  try {
-    const preview = buildSelectionPreview(target, 1);
-    hovered = Array.from(document.querySelectorAll(preview.itemSelector)).slice(0, 60);
-  } catch {
-    hovered = [target];
+  if (pickerMode === 'next') {
+    const clickable = target.closest('a, button, [role="button"], input[type="button"], input[type="submit"]') ?? target;
+    hovered = [clickable];
+  } else {
+    try {
+      const preview = buildSelectionPreview(target, 1);
+      hovered = Array.from(document.querySelectorAll(preview.itemSelector)).slice(0, 60);
+    } catch {
+      hovered = [target];
+    }
   }
   highlight(hovered, HOVER_OUTLINE);
 }
@@ -81,7 +131,7 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     clearHighlights();
     stopPicker();
-    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, error: 'Picker cancelled' });
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: pickerMode, error: 'Picker cancelled' });
   }
 }
 
@@ -91,90 +141,184 @@ function onClick(event: MouseEvent) {
   if (!(target instanceof Element)) return;
   event.preventDefault();
   event.stopPropagation();
+  const mode = pickerMode;
   try {
-    const preview = buildSelectionPreview(target, 10);
-    clearHighlights();
-    selected = Array.from(document.querySelectorAll(preview.itemSelector)).slice(0, 50);
-    highlight(selected, SELECTED_OUTLINE);
+    if (mode === 'next') {
+      const clickable = target.closest('a, button, [role="button"], input[type="button"], input[type="submit"]') ?? target;
+      const nextDna = captureElementDna(clickable, document);
+      const nextSelector = selectorForNextButton(clickable, document);
+      clearHighlights();
+      selected = [clickable];
+      highlight(selected, SELECTED_OUTLINE);
+      stopPicker();
+      highlightTimer = setTimeout(() => {
+        clearOutlined(selected);
+        selected = [];
+      }, 1500);
+      sendResult({ type: 'CONTENT_PICKER_RESULT', ok: true, mode: 'next', nextSelector, nextDna });
+      return;
+    }
+
+    const preview = buildSelectionPreview(target, 50);
     stopPicker();
-    setTimeout(() => {
-      clearOutlined(selected);
-      selected = [];
-    }, 1500);
-    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: true, preview });
+    flashSelector(preview.itemSelector, false);
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: true, mode: 'item', preview });
   } catch (error) {
     clearHighlights();
     stopPicker();
     const message = error instanceof Error ? error.message : String(error);
-    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, error: message });
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode, error: message });
   }
 }
 
-function startPicker() {
-  if (pickerActive) return;
+function startPicker(mode: 'item' | 'next' = 'item') {
+  if (pickerActive) stopPicker();
   pickerActive = true;
-  ensureOverlay();
+  pickerMode = mode;
+  ensureOverlay(
+    mode === 'next'
+      ? 'OpenScrape: click the "Next" button/link on the page. Esc to cancel.'
+      : 'OpenScrape picker: hover a row/card, click to select. Esc to cancel.'
+  );
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
 }
 
-function detectBlockedReason(): string | undefined {
-  const title = (document.title || '').toLowerCase();
-  const body = (document.body?.innerText || '').slice(0, 5000).toLowerCase();
-  const text = `${title}\n${body}`;
-  const patterns: Array<[RegExp, string]> = [
-    [/captcha|recaptcha|hcaptcha|cloudflare/, 'captcha/block challenge detected'],
-    [/unusual traffic|verify you are human|are you a robot/, 'bot verification detected'],
-    [/access denied|forbidden|403/, 'access denied page detected'],
-    [/too many requests|rate limit|429/, 'rate limit detected'],
-    [/sign in|log in|login required/, 'login wall detected']
-  ];
-  for (const [re, reason] of patterns) {
-    if (re.test(text)) return reason;
+function detectBlockedReason(extractedCount = 0): string | undefined {
+  if (extractedCount > 0) return undefined;
+
+  const title = (document.title || '').trim().toLowerCase();
+  const body = (document.body?.innerText || '').trim().slice(0, 3000).toLowerCase();
+
+  if (document.querySelector('#cf-challenge-running, .cf-browser-verification, #challenge-form')) {
+    return 'captcha/block challenge detected';
+  }
+  if (/^(just a moment|attention required)/i.test(title) || /\b(cloudflare|captcha)\b/i.test(title)) {
+    return 'captcha/block challenge detected';
+  }
+  if (/^(access denied|403 forbidden|forbidden)\b/i.test(title)) {
+    return 'access denied page detected';
+  }
+  if (/^(429|too many requests)\b/i.test(title)) {
+    return 'rate limit detected';
+  }
+  if (body.length < 1500) {
+    if (/unusual traffic|verify you are human|are you a robot/.test(body)) {
+      return 'bot verification detected';
+    }
+    if (/access denied|403 forbidden/.test(body)) {
+      return 'access denied page detected';
+    }
+    if (/too many requests|rate limit exceeded/.test(body)) {
+      return 'rate limit detected';
+    }
+  }
+  const hasPasswordInput = document.querySelector('input[type="password"]') !== null;
+  if (hasPasswordInput && (/\b(sign in|log in|login)\b/i.test(title) || body.length < 1500)) {
+    return 'login wall detected';
   }
   return undefined;
 }
 
-async function waitForChange(itemSelector: string, beforeCount: number, beforeFirst: string, timeoutMs: number): Promise<boolean> {
+async function waitForChange(
+  itemSelector: string,
+  itemDna: ContainerDna | undefined,
+  beforeCount: number,
+  beforeFirst: string,
+  beforeUrl: string,
+  timeoutMs: number
+): Promise<{ changed: boolean; navigating: boolean }> {
   const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    const items = Array.from(document.querySelectorAll(itemSelector));
-    const count = items.length;
-    const first = (items[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-    if (count !== beforeCount || (first && first !== beforeFirst)) return true;
-    await new Promise((r) => setTimeout(r, 300));
+  let navigating = false;
+  const onLeave = () => {
+    navigating = true;
+  };
+  window.addEventListener('pagehide', onLeave, { once: true });
+  window.addEventListener('beforeunload', onLeave, { once: true });
+
+  try {
+    while (Date.now() - started < timeoutMs) {
+      if (navigating || location.href !== beforeUrl) {
+        return { changed: true, navigating };
+      }
+      const items = findItemsWithHealing(document, itemSelector, itemDna);
+      const count = items.length;
+      const first = normalizeText(items[0]?.textContent).slice(0, 200);
+      if (count !== beforeCount || (first && first !== beforeFirst)) {
+        return { changed: true, navigating: false };
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return { changed: false, navigating };
+  } finally {
+    window.removeEventListener('pagehide', onLeave);
+    window.removeEventListener('beforeunload', onLeave);
   }
-  return false;
 }
 
-async function clickNext(nextSelector: string, itemSelector: string, timeoutMs: number): Promise<ContentNextResponse> {
+function getPageSnapshot(itemSelector: string, itemDna?: ContainerDna): { count: number; first: string; url: string; blocked?: string } {
+  const items = findItemsWithHealing(document, itemSelector, itemDna);
+  const count = items.length;
+  const first = normalizeText(items[0]?.textContent).slice(0, 200);
+  return { count, first, url: location.href, blocked: detectBlockedReason(count) };
+}
+
+async function clickNext(
+  nextSelector: string,
+  nextDna: ElementDna | undefined,
+  itemSelector: string,
+  itemDna: ContainerDna | undefined
+): Promise<ContentNextResponse> {
   try {
-    const blocked = detectBlockedReason();
-    if (blocked) return { ok: true, value: { changed: false, blocked, url: location.href } };
-    const beforeItems = Array.from(document.querySelectorAll(itemSelector));
-    const beforeCount = beforeItems.length;
-    const beforeFirst = (beforeItems[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-    const el = document.querySelector(nextSelector) as HTMLElement | null;
-    if (!el) return { ok: true, value: { changed: false, url: location.href } };
+    const beforeItems = findItemsWithHealing(document, itemSelector, itemDna);
+    const blockedBefore = detectBlockedReason(beforeItems.length);
+    if (blockedBefore) return { ok: true, value: { changed: false, blocked: blockedBefore, url: location.href } };
+    const el = resolveNextButton(nextSelector, nextDna, document, location.href);
+    if (!el || isElementDisabled(el)) {
+      return { ok: true, value: { changed: false, url: location.href } };
+    }
     el.click();
-    const changed = await waitForChange(itemSelector, beforeCount, beforeFirst, timeoutMs);
-    return { ok: true, value: { changed, blocked: detectBlockedReason(), url: location.href } };
+    return { ok: true, value: { changed: true, url: location.href } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
-async function scrollNext(itemSelector: string, timeoutMs: number): Promise<ContentNextResponse> {
+function findScrollableContainer(item: Element | undefined): HTMLElement | null {
+  let cur = item?.parentElement ?? null;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = getComputedStyle(cur);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 20) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+async function scrollNext(
+  itemSelector: string,
+  itemDna: ContainerDna | undefined,
+  timeoutMs: number
+): Promise<ContentNextResponse> {
   try {
-    const blocked = detectBlockedReason();
-    if (blocked) return { ok: true, value: { changed: false, blocked, url: location.href } };
-    const beforeItems = Array.from(document.querySelectorAll(itemSelector));
+    const beforeItems = findItemsWithHealing(document, itemSelector, itemDna);
     const beforeCount = beforeItems.length;
-    const beforeFirst = (beforeItems[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' as ScrollBehavior });
-    const changed = await waitForChange(itemSelector, beforeCount, beforeFirst, timeoutMs);
-    return { ok: true, value: { changed, blocked: detectBlockedReason(), url: location.href } };
+    const blockedBefore = detectBlockedReason(beforeCount);
+    if (blockedBefore) return { ok: true, value: { changed: false, blocked: blockedBefore, url: location.href } };
+    const beforeFirst = normalizeText(beforeItems[0]?.textContent).slice(0, 200);
+
+    const container = findScrollableContainer(beforeItems[0]);
+    if (container) {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'instant' as ScrollBehavior });
+    }
+    const maxHeight = Math.max(document.body?.scrollHeight ?? 0, document.documentElement?.scrollHeight ?? 0);
+    window.scrollTo({ top: maxHeight, behavior: 'instant' as ScrollBehavior });
+
+    const { changed } = await waitForChange(itemSelector, itemDna, beforeCount, beforeFirst, location.href, timeoutMs);
+    const afterCount = findItemsWithHealing(document, itemSelector, itemDna).length;
+    return { ok: true, value: { changed, blocked: detectBlockedReason(afterCount), url: location.href } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -184,6 +328,10 @@ export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   runAt: 'document_idle',
   main() {
+    const win = window as unknown as { __openscrapeInitialized?: boolean };
+    if (win.__openscrapeInitialized) return;
+    win.__openscrapeInitialized = true;
+
     browser.runtime.onMessage.addListener((message: BackgroundToContentMessage) => {
       if (message?.type === 'CONTENT_PING') {
         const response: ContentToBackgroundResponse = {
@@ -194,21 +342,42 @@ export default defineContentScript({
         };
         return Promise.resolve(response);
       }
+      if (message?.type === 'CONTENT_AUTO_INSPECT') {
+        try {
+          const candidates = autoInspectPage(document, message.maxRows ?? 50, 8);
+          if (candidates[0]) flashSelector(candidates[0].itemSelector, false);
+          return Promise.resolve({ ok: true, value: { candidates } } satisfies DashboardAutoInspectResponse);
+        } catch (error) {
+          return Promise.resolve({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error)
+          } satisfies DashboardAutoInspectResponse);
+        }
+      }
+      if (message?.type === 'CONTENT_HIGHLIGHT_SELECTOR') {
+        const count = flashSelector(message.itemSelector, true);
+        return Promise.resolve({ ok: true, value: { count } } satisfies DashboardHighlightResponse);
+      }
       if (message?.type === 'CONTENT_START_PICKER') {
-        startPicker();
+        startPicker('item');
+        return Promise.resolve({ ok: true });
+      }
+      if (message?.type === 'CONTENT_PICK_NEXT') {
+        startPicker('next');
         return Promise.resolve({ ok: true });
       }
       if (message?.type === 'CONTENT_PREVIEW_SELECTION') {
         try {
-          const { rows, itemCount } = extractRows(document, message.itemSelector, message.fields);
+          const { rows, itemCount } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
           return Promise.resolve({
             ok: true,
             value: {
               preview: {
                 itemSelector: message.itemSelector,
+                itemDna: message.itemDna,
                 itemCount,
                 fields: message.fields,
-                rows: rows.slice(0, 10),
+                rows: rows.slice(0, message.maxRows ?? 50),
                 pageUrl: window.location.href,
                 pageTitle: document.title || window.location.href
               }
@@ -221,8 +390,8 @@ export default defineContentScript({
       }
       if (message?.type === 'CONTENT_EXTRACT_PAGE') {
         try {
-          const blocked = detectBlockedReason();
-          const { rows } = extractRows(document, message.itemSelector, message.fields);
+          const { rows } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
+          const blocked = detectBlockedReason(rows.length);
           const response: ContentExtractPageResponse = {
             ok: true,
             value: {
@@ -235,11 +404,14 @@ export default defineContentScript({
           return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies ContentExtractPageResponse);
         }
       }
+      if (message?.type === 'CONTENT_PAGE_SNAPSHOT') {
+        return Promise.resolve({ ok: true, value: getPageSnapshot(message.itemSelector, message.itemDna) });
+      }
       if (message?.type === 'CONTENT_CLICK_NEXT') {
-        return clickNext(message.nextSelector, message.itemSelector, message.timeoutMs);
+        return clickNext(message.nextSelector, message.nextDna, message.itemSelector, message.itemDna);
       }
       if (message?.type === 'CONTENT_SCROLL_NEXT') {
-        return scrollNext(message.itemSelector, message.timeoutMs);
+        return scrollNext(message.itemSelector, message.itemDna, message.timeoutMs);
       }
       return;
     });

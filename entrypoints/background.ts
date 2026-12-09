@@ -1,24 +1,34 @@
 import { isContentPong, isPickerResultMessage } from '../shared/protocol';
 import type {
+  BackgroundToContentMessage,
+  ContentPickerResultMessage,
+  DashboardAutoInspectResponse,
   DashboardExtractPageResponse,
   DashboardGetActiveTabResponse,
   DashboardGetDraftResponse,
+  DashboardHighlightResponse,
   DashboardNavigateTabResponse,
   DashboardNextResponse,
   DashboardOpenTabResponse,
+  DashboardPickNextResponse,
   DashboardPingTabResponse,
   DashboardPreviewSelectionResponse,
   DashboardSaveDraftResponse,
   DashboardStartPickerResponse,
-  DashboardToBackgroundMessage
+  DashboardToBackgroundMessage,
+  Result
 } from '../shared/protocol';
-import type { SessionDraft, TargetTab } from '../shared/types';
+import type { ContainerDna, ElementDna, SessionDraft, TargetTab } from '../shared/types';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const DRAFT_KEY = 'local:sessionDraft';
 
 function toErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object' && 'message' in error && typeof (error as { message: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  return String(error);
 }
 
 function isSupportedPageUrl(url: string | undefined): url is string {
@@ -29,6 +39,22 @@ function isSupportedPageUrl(url: string | undefined): url is string {
 function tabToTarget(tab: { id?: number; url?: string; title?: string }): TargetTab | null {
   if (typeof tab.id !== 'number' || !tab.url) return null;
   return { id: tab.id, url: tab.url, title: tab.title || tab.url };
+}
+
+async function sendToTab<T = unknown>(tabId: number, message: BackgroundToContentMessage): Promise<T> {
+  try {
+    return (await browser.tabs.sendMessage(tabId, message)) as T;
+  } catch (err) {
+    const msg = toErrorMessage(err);
+    const missingReceiver = msg.includes('Receiving end does not exist') || msg.includes('Could not establish connection');
+    if (!missingReceiver) throw err;
+
+    await browser.scripting.executeScript({
+      target: { tabId },
+      files: ['/content-scripts/content.js']
+    });
+    return (await browser.tabs.sendMessage(tabId, message)) as T;
+  }
 }
 
 async function getActiveTab(): Promise<TargetTab | null> {
@@ -49,10 +75,10 @@ async function getActiveTab(): Promise<TargetTab | null> {
 async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<void> {
   const tab = await browser.tabs.get(tabId);
   if (tab.status === 'complete') return;
-  await new Promise<void>((resolve, reject) => {
+  await new Promise<void>((resolve) => {
     const timeout = setTimeout(() => {
       browser.tabs.onUpdated.removeListener(listener);
-      resolve(); // don't hard fail; content script ping will catch
+      resolve();
     }, timeoutMs);
     const listener = (id: number, info: { status?: string }) => {
       if (id !== tabId || info.status !== 'complete') return;
@@ -66,7 +92,7 @@ async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<voi
 
 async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
   try {
-    const response = await browser.tabs.sendMessage(tabId, { type: 'CONTENT_PING' });
+    const response = await sendToTab(tabId, { type: 'CONTENT_PING' });
     if (!isContentPong(response)) return { ok: false, error: 'Unexpected response from content script' };
     return { ok: true, value: { result: { pageUrl: response.pageUrl, pageTitle: response.pageTitle } } };
   } catch (error) {
@@ -74,30 +100,89 @@ async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
   }
 }
 
-async function startPicker(tabId: number): Promise<DashboardStartPickerResponse> {
+async function focusTab(tabId: number): Promise<void> {
+  try {
+    const tab = await browser.tabs.update(tabId, { active: true });
+    if (typeof tab?.windowId === 'number') {
+      await browser.windows.update(tab.windowId, { focused: true });
+    }
+  } catch {
+    // ignore focus errors
+  }
+}
+
+async function focusDashboardWindow(): Promise<void> {
+  try {
+    const dashboardUrl = browser.runtime.getURL(DASHBOARD_PATH);
+    const existing = await browser.tabs.query({ url: dashboardUrl });
+    const match = existing.find((t) => typeof t.id === 'number' && typeof t.windowId === 'number');
+    if (match?.id && typeof match.windowId === 'number') {
+      await browser.windows.update(match.windowId, { focused: true });
+      await browser.tabs.update(match.id, { active: true });
+    }
+  } catch {
+    // ignore focus errors
+  }
+}
+
+async function runPicker<T>(
+  tabId: number,
+  mode: 'item' | 'next',
+  contentMessage: BackgroundToContentMessage,
+  timeoutError: string,
+  mapSuccess: (message: Extract<ContentPickerResultMessage, { ok: true }>) => T | null
+): Promise<Result<T>> {
   return await new Promise((resolve) => {
     let done = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
-    const finish = (result: DashboardStartPickerResponse) => {
+    const finish = (result: Result<T>) => {
       if (done) return;
       done = true;
       if (timeout) clearTimeout(timeout);
       browser.runtime.onMessage.removeListener(listener);
+      void focusDashboardWindow();
       resolve(result);
     };
     timeout = setTimeout(() => {
-      finish({ ok: false, error: 'Picker timed out. Click an item on the page or press Esc, then try again.' });
+      finish({ ok: false, error: timeoutError });
     }, 120000);
     const listener = (message: unknown) => {
       if (!isPickerResultMessage(message)) return;
-      if (message.ok) finish({ ok: true, value: { preview: message.preview } });
-      else finish({ ok: false, error: message.error });
+      if (message.mode && message.mode !== mode) return;
+      if (!message.ok) {
+        finish({ ok: false, error: message.error });
+        return;
+      }
+      const mapped = mapSuccess(message);
+      if (mapped !== null) finish({ ok: true, value: mapped });
     };
     browser.runtime.onMessage.addListener(listener);
-    void browser.tabs.sendMessage(tabId, { type: 'CONTENT_START_PICKER' }).catch((error) => {
-      finish({ ok: false, error: `Could not start picker: ${toErrorMessage(error)}` });
-    });
+    void sendToTab(tabId, contentMessage)
+      .then(() => focusTab(tabId))
+      .catch((error) => {
+        finish({ ok: false, error: `Could not start picker: ${toErrorMessage(error)}` });
+      });
   });
+}
+
+async function startItemPicker(tabId: number): Promise<DashboardStartPickerResponse> {
+  return runPicker(
+    tabId,
+    'item',
+    { type: 'CONTENT_START_PICKER' },
+    'Picker timed out. Click an item on the page or press Esc, then try again.',
+    (msg) => (msg.preview ? { preview: msg.preview } : null)
+  );
+}
+
+async function startNextPicker(tabId: number): Promise<DashboardPickNextResponse> {
+  return runPicker(
+    tabId,
+    'next',
+    { type: 'CONTENT_PICK_NEXT' },
+    'Next-button picker timed out. Try again or enter a selector in Advanced options.',
+    (msg) => (msg.nextSelector ? { nextSelector: msg.nextSelector, nextDna: msg.nextDna } : null)
+  );
 }
 
 async function saveDraft(draft: SessionDraft): Promise<DashboardSaveDraftResponse> {
@@ -117,15 +202,132 @@ async function openOrFocusDashboard(): Promise<void> {
   if (match?.id && typeof match.windowId === 'number') {
     await browser.windows.update(match.windowId, { focused: true });
     await browser.tabs.update(match.id, { active: true });
+    void browser.runtime.sendMessage({ type: 'DASHBOARD_REFRESH_REQUEST' }).catch(() => {});
     return;
   }
   await browser.windows.create({
     url: dashboardUrl,
     type: 'popup',
-    width: 980,
+    width: 1020,
     height: 760,
     focused: true
   });
+}
+
+type PageSnapshot = { count: number; first: string; url: string; blocked?: string };
+
+async function getPageSnapshot(tabId: number, itemSelector: string, itemDna?: ContainerDna): Promise<PageSnapshot> {
+  const res = await sendToTab<Result<PageSnapshot>>(tabId, {
+    type: 'CONTENT_PAGE_SNAPSHOT',
+    itemSelector,
+    itemDna
+  });
+  if (!res.ok) throw new Error(res.error);
+  return res.value;
+}
+
+function isChannelClosedError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('back/forward cache') ||
+    lower.includes('message channel is closed') ||
+    lower.includes('message port closed') ||
+    lower.includes('receiving end does not exist')
+  );
+}
+
+async function clickNextInTab(
+  tabId: number,
+  nextSelector: string,
+  nextDna: ElementDna | undefined,
+  itemSelector: string,
+  itemDna: ContainerDna | undefined,
+  timeoutMs: number
+): Promise<DashboardNextResponse> {
+  const beforeTab = await browser.tabs.get(tabId);
+  const before = await getPageSnapshot(tabId, itemSelector, itemDna);
+  if (before.blocked) {
+    return { ok: true, value: { changed: false, blocked: before.blocked, url: before.url } };
+  }
+
+  let navigationObserved = false;
+  let navigationCompleted = false;
+
+  const navListener = (id: number, info: { status?: string; url?: string }) => {
+    if (id !== tabId) return;
+    if (info.status === 'loading' || (info.url && info.url !== beforeTab.url)) {
+      navigationObserved = true;
+      navigationCompleted = false;
+    }
+    if (info.status === 'complete' && navigationObserved) {
+      navigationCompleted = true;
+    }
+  };
+  browser.tabs.onUpdated.addListener(navListener);
+
+  try {
+    try {
+      const clickRes = await sendToTab<DashboardNextResponse>(tabId, {
+        type: 'CONTENT_CLICK_NEXT',
+        nextSelector,
+        nextDna,
+        itemSelector,
+        itemDna,
+        timeoutMs
+      });
+      if (!clickRes.ok) return clickRes;
+      if (!clickRes.value.changed) return clickRes;
+    } catch (error) {
+      const msg = toErrorMessage(error);
+      if (!isChannelClosedError(msg)) return { ok: false, error: `Could not click next: ${msg}` };
+      navigationObserved = true;
+    }
+
+    // Give browser a moment to begin navigation if click triggered an <a href> or form submit
+    await new Promise((r) => setTimeout(r, 200));
+
+    if (navigationObserved) {
+      if (!navigationCompleted) await waitForTabComplete(tabId, timeoutMs);
+      const afterTab = await browser.tabs.get(tabId);
+      return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
+    }
+
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      if (navigationObserved) {
+        if (!navigationCompleted) await waitForTabComplete(tabId, timeoutMs);
+        const afterTab = await browser.tabs.get(tabId);
+        return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
+      }
+      try {
+        const currentTab = await browser.tabs.get(tabId);
+        if (currentTab.status === 'loading' || (currentTab.url && currentTab.url !== before.url)) {
+          navigationObserved = true;
+          await waitForTabComplete(tabId, timeoutMs);
+          const afterTab = await browser.tabs.get(tabId);
+          return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
+        }
+        const snap = await getPageSnapshot(tabId, itemSelector, itemDna);
+        if (snap.blocked) {
+          return { ok: true, value: { changed: false, blocked: snap.blocked, url: snap.url } };
+        }
+        if (snap.count !== before.count || (snap.first && snap.first !== before.first) || snap.url !== before.url) {
+          return { ok: true, value: { changed: true, url: snap.url } };
+        }
+      } catch (error) {
+        if (navigationObserved || isChannelClosedError(toErrorMessage(error))) {
+          await waitForTabComplete(tabId, timeoutMs);
+          const afterTab = await browser.tabs.get(tabId);
+          return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
+        }
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    return { ok: true, value: { changed: false, url: before.url } };
+  } finally {
+    browser.tabs.onUpdated.removeListener(navListener);
+  }
 }
 
 async function navigateTab(tabId: number, url: string): Promise<DashboardNavigateTabResponse> {
@@ -155,27 +357,50 @@ export default defineBackground(() => {
         return (async (): Promise<DashboardOpenTabResponse> => {
           try {
             const tab = await browser.tabs.create({ url: message.url });
-            const target = tabToTarget(tab);
+            if (typeof tab.id === 'number') await waitForTabComplete(tab.id);
+            const updated = typeof tab.id === 'number' ? await browser.tabs.get(tab.id) : tab;
+            const target = tabToTarget(updated);
             if (!target) return { ok: false, error: 'Browser did not return a tab id' };
             return { ok: true, value: { tab: target } };
           } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
       case 'DASHBOARD_NAVIGATE_TAB':
         return navigateTab(message.tabId, message.url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
+      case 'DASHBOARD_AUTO_INSPECT':
+        return sendToTab<DashboardAutoInspectResponse>(message.tabId, { type: 'CONTENT_AUTO_INSPECT', maxRows: message.maxRows })
+          .catch((error) => ({ ok: false, error: `Auto-inspect failed: ${toErrorMessage(error)}` } as DashboardAutoInspectResponse));
+      case 'DASHBOARD_HIGHLIGHT_SELECTOR':
+        return sendToTab<DashboardHighlightResponse>(message.tabId, { type: 'CONTENT_HIGHLIGHT_SELECTOR', itemSelector: message.itemSelector })
+          .catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardHighlightResponse));
       case 'DASHBOARD_START_PICKER':
-        return startPicker(message.tabId);
+        return startItemPicker(message.tabId);
+      case 'DASHBOARD_PICK_NEXT':
+        return startNextPicker(message.tabId);
       case 'DASHBOARD_PREVIEW_SELECTION':
-        return browser.tabs.sendMessage(message.tabId, { type: 'CONTENT_PREVIEW_SELECTION', itemSelector: message.itemSelector, fields: message.fields })
-          .catch((error) => ({ ok: false, error: `Could not preview selection: ${toErrorMessage(error)}` } as DashboardPreviewSelectionResponse));
+        return sendToTab<DashboardPreviewSelectionResponse>(message.tabId, {
+          type: 'CONTENT_PREVIEW_SELECTION',
+          itemSelector: message.itemSelector,
+          itemDna: message.itemDna,
+          fields: message.fields,
+          maxRows: message.maxRows
+        }).catch((error) => ({ ok: false, error: `Could not preview selection: ${toErrorMessage(error)}` } as DashboardPreviewSelectionResponse));
       case 'DASHBOARD_EXTRACT_PAGE':
-        return browser.tabs.sendMessage(message.tabId, { type: 'CONTENT_EXTRACT_PAGE', itemSelector: message.itemSelector, fields: message.fields })
-          .catch((error) => ({ ok: false, error: `Could not extract page: ${toErrorMessage(error)}` } as DashboardExtractPageResponse));
+        return sendToTab<DashboardExtractPageResponse>(message.tabId, {
+          type: 'CONTENT_EXTRACT_PAGE',
+          itemSelector: message.itemSelector,
+          itemDna: message.itemDna,
+          fields: message.fields
+        }).catch((error) => ({ ok: false, error: `Could not extract page: ${toErrorMessage(error)}` } as DashboardExtractPageResponse));
       case 'DASHBOARD_CLICK_NEXT':
-        return browser.tabs.sendMessage(message.tabId, { type: 'CONTENT_CLICK_NEXT', nextSelector: message.nextSelector, itemSelector: message.itemSelector, timeoutMs: message.timeoutMs })
+        return clickNextInTab(message.tabId, message.nextSelector, message.nextDna, message.itemSelector, message.itemDna, message.timeoutMs)
           .catch((error) => ({ ok: false, error: `Could not click next: ${toErrorMessage(error)}` } as DashboardNextResponse));
       case 'DASHBOARD_SCROLL_NEXT':
-        return browser.tabs.sendMessage(message.tabId, { type: 'CONTENT_SCROLL_NEXT', itemSelector: message.itemSelector, timeoutMs: message.timeoutMs })
-          .catch((error) => ({ ok: false, error: `Could not scroll: ${toErrorMessage(error)}` } as DashboardNextResponse));
+        return sendToTab<DashboardNextResponse>(message.tabId, {
+          type: 'CONTENT_SCROLL_NEXT',
+          itemSelector: message.itemSelector,
+          itemDna: message.itemDna,
+          timeoutMs: message.timeoutMs
+        }).catch((error) => ({ ok: false, error: `Could not scroll: ${toErrorMessage(error)}` } as DashboardNextResponse));
       case 'DASHBOARD_SAVE_DRAFT':
         return saveDraft(message.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
       case 'DASHBOARD_GET_DRAFT':
