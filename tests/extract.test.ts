@@ -93,4 +93,97 @@ describe('autoInspectPage', () => {
       [candidates[0].fields[1].id]: 'Dhaka'
     });
   });
+
+  it('extracts separate fields from single-wrapper grid cards, aligns optional chips, and prunes duplicate links', () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="hospitals grid">
+          <article class="card-paper group relative">
+            <div class="grid grid-cols-2 p-4">
+              <div><img src="https://ratings.com.bd/hospital.svg" alt="" /></div>
+              <div class="min-w-0">
+                <div class="u-kicker">Hospital</div>
+                <h2 class="entry-title"><a href="https://ratings.com.bd/hospital/alpha/">Alpha Hospital</a></h2>
+                <div class="mt-2 flex">
+                  <svg aria-hidden="true"></svg>
+                  <span class="line-clamp-2">Boydanga Bazar, Jhenaidah</span>
+                </div>
+                <div class="mt-3"><span class="tag-chip">Jhenaidah</span></div>
+              </div>
+              <div>
+                <span class="font-mono">No reviews yet</span>
+                <a aria-hidden="true" class="btn-editorial" href="https://ratings.com.bd/hospital/alpha/">View hospital</a>
+              </div>
+            </div>
+          </article>
+          <article class="card-paper group relative">
+            <div class="grid grid-cols-2 p-4">
+              <div><img src="https://ratings.com.bd/hospital.svg" alt="" /></div>
+              <div class="min-w-0">
+                <div class="u-kicker">Hospital</div>
+                <h2 class="entry-title"><a href="https://ratings.com.bd/hospital/beta/">Beta Dental</a></h2>
+                <div class="mt-2 flex">
+                  <svg aria-hidden="true"></svg>
+                  <span class="line-clamp-2">625 Runnymede Road, Toronto</span>
+                </div>
+              </div>
+              <div>
+                <span class="font-mono">No reviews yet</span>
+                <a aria-hidden="true" class="btn-editorial" href="https://ratings.com.bd/hospital/beta/">View hospital</a>
+              </div>
+            </div>
+          </article>
+        </div>
+      </main>
+    `;
+
+    const candidates = autoInspectPage(document, 10, 5);
+    expect(candidates.length).toBeGreaterThan(0);
+    const top = candidates[0];
+    expect(top.itemCount).toBe(2);
+
+    // Must NOT collapse into one ':scope' card blob
+    expect(top.fields.some((f) => f.selector === ':scope')).toBe(false);
+    // Must extract distinct text columns + deduplicated link + image, without empty Image alt
+    const linkFields = top.fields.filter((f) => f.kind === 'link');
+    expect(linkFields).toHaveLength(1);
+    expect(top.fields.some((f) => f.kind === 'image')).toBe(true);
+    expect(top.fields.some((f) => f.attribute === 'alt')).toBe(false);
+
+    const row0Vals = Object.values(top.rows[0]);
+    expect(row0Vals).toContain('Alpha Hospital');
+    expect(row0Vals).toContain('Boydanga Bazar, Jhenaidah');
+    expect(row0Vals).toContain('Jhenaidah');
+    expect(row0Vals).toContain('https://ratings.com.bd/hospital/alpha/');
+    expect(row0Vals).toContain('https://ratings.com.bd/hospital.svg');
+
+    const row1Vals = Object.values(top.rows[1]);
+    expect(row1Vals).toContain('Beta Dental');
+    expect(row1Vals).toContain('625 Runnymede Road, Toronto');
+    expect(row1Vals).toContain(''); // missing tag-chip in card 2 stays cleanly empty
+  });
+
+  it('keeps fields aligned via semantic classes even when optional blocks shift nth-of-type order', () => {
+    document.body.innerHTML = `
+      <main>
+        <div class="products">
+          <div class="product-card">
+            <h3 class="title">Mouse</h3>
+            <span class="price">$29</span>
+          </div>
+          <div class="product-card">
+            <h3 class="title">Keyboard</h3>
+            <span class="badge">New</span>
+            <span class="price">$79</span>
+          </div>
+        </div>
+      </main>
+    `;
+
+    const candidates = autoInspectPage(document, 10, 5);
+    const top = candidates[0];
+    const priceField = top.fields.find((f) => f.name.toLowerCase() === 'price');
+    expect(priceField).toBeDefined();
+    expect(top.rows.map((r) => r[priceField!.id])).toEqual(['$29', '$79']);
+  });
 });

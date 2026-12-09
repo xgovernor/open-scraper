@@ -1,18 +1,120 @@
-import { captureContainerDna, captureElementDna, resolveContainerByDna, resolveElementByDna } from './dna';
+import { captureContainerDna, captureElementDna, cssEscapeValue, filterStableClasses, resolveContainerByDna, resolveElementByDna } from './dna';
 import { normalizeText } from './normalize';
 import { findRepeatingItems, findTableCandidates, selectorForElement } from './selector';
 import type { ContainerDna, FieldDef, ScrapedRow, SelectionPreview } from '../shared/types';
 
-function relativeSelector(item: Element, target: Element): string {
+const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template']);
+const BLOCK_TAGS = new Set([
+  'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'ul', 'ol', 'li', 'table', 'tr', 'td', 'th',
+  'section', 'article', 'header', 'footer', 'aside', 'main', 'nav', 'blockquote', 'pre', 'dl', 'dt', 'dd'
+]);
+const INLINE_WRAPPER_TAGS = new Set([
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'a', 'b', 'strong', 'em', 'i',
+  'small', 'td', 'th', 'dt', 'dd', 'label', 'li', 'figcaption', 'blockquote', 'code', 'time'
+]);
+
+const UTILITY_CLASS_RE =
+  /^(?:[a-z0-9-]+:|!|-?(?:m|p)[trblxy]?-\d|space-[xy]-|gap-|w-|h-|min-w-|max-w-|min-h-|max-h-|grid$|grid-cols-|col-span-|row-span-|flex$|flex-|inline-flex$|inline-block$|block$|inline$|hidden$|relative$|absolute$|fixed$|sticky$|inset-|top-|right-|bottom-|left-|z-|overflow-|rounded|border|bg-|text-(?:xs|sm|base|lg|xl|\d+xl|left|center|right|justify|ink|paper|stone|moss|saffron|slate|gray|zinc|neutral|white|black)|font-(?:mono|sans|serif|display|thin|light|normal|medium|semibold|bold|extrabold)|leading-|tracking-|line-clamp-|items-|justify-|content-|self-|shrink|grow|object-|transition|duration-|ease-|shadow|ring|opacity-|cursor-|pointer-events-|select-|truncate$|sr-only$|visually-hidden$|group$|reveal$)/i;
+
+function isUtilityClass(cls: string): boolean {
+  if (!cls || cls.includes('[') || cls.includes(':')) return true;
+  return UTILITY_CLASS_RE.test(cls);
+}
+
+function getSemanticClasses(el: Element): string[] {
+  return filterStableClasses(el).filter((c) => !isUtilityClass(c) && !/\d{3,}/.test(c));
+}
+
+function isHiddenElement(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  if (SKIP_TAGS.has(tag)) return true;
+  if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return true;
+  if (el.classList.contains('sr-only') || el.classList.contains('visually-hidden')) return true;
+  const style = (el as HTMLElement).style;
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) return true;
+  return false;
+}
+
+function escapeAttrValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function matchesSingleWithinSample(item: Element, target: Element, selector: string, sampleItems?: Element[]): boolean {
+  try {
+    if (item.querySelectorAll(selector).length !== 1 || item.querySelector(selector) !== target) {
+      return false;
+    }
+    if (!sampleItems || sampleItems.length <= 1) return true;
+    for (const sample of sampleItems) {
+      if (sample.querySelectorAll(selector).length > 1) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function relativeSelector(item: Element, target: Element, sampleItems?: Element[]): string {
   if (item === target) return ':scope';
+  const tag = target.tagName.toLowerCase();
+
+  for (const attr of ['itemprop', 'data-testid', 'data-test', 'data-cy']) {
+    const val = target.getAttribute(attr);
+    if (!val || val.length > 48) continue;
+    const sel = `${tag}[${attr}="${escapeAttrValue(val)}"]`;
+    if (matchesSingleWithinSample(item, target, sel, sampleItems)) return sel;
+  }
+
+  const semanticCls = getSemanticClasses(target);
+  for (const cls of semanticCls.slice(0, 4)) {
+    const sel = `${tag}.${cssEscapeValue(cls)}`;
+    if (matchesSingleWithinSample(item, target, sel, sampleItems)) return sel;
+  }
+  if (semanticCls.length >= 2) {
+    const sel = `${tag}.${semanticCls.slice(0, 2).map(cssEscapeValue).join('.')}`;
+    if (matchesSingleWithinSample(item, target, sel, sampleItems)) return sel;
+  }
+
+  const parentEl = target.parentElement;
+  if (parentEl && parentEl !== item) {
+    const parentSemantic = getSemanticClasses(parentEl);
+    for (const pCls of parentSemantic.slice(0, 2)) {
+      const sel = `${parentEl.tagName.toLowerCase()}.${cssEscapeValue(pCls)} > ${tag}`;
+      if (matchesSingleWithinSample(item, target, sel, sampleItems)) return sel;
+    }
+  }
+
+  if (tag !== 'div' && tag !== 'span' && matchesSingleWithinSample(item, target, tag, sampleItems)) {
+    return tag;
+  }
+
+  const stableCls = filterStableClasses(target).filter(
+    (c) => !/\d{3,}/.test(c) && !c.includes('[') && !c.includes(':')
+  );
+  for (const cls of stableCls.slice(0, 3)) {
+    const sel = `${tag}.${cssEscapeValue(cls)}`;
+    if (matchesSingleWithinSample(item, target, sel, sampleItems)) return sel;
+  }
+
   const parts: string[] = [];
   let cur: Element | null = target;
   while (cur && cur !== item && item.contains(cur)) {
-    const tag = cur.tagName.toLowerCase();
+    const curTag = cur.tagName.toLowerCase();
     const parentEl: Element | null = cur.parentElement;
     if (!parentEl) break;
+    const curSemantic = getSemanticClasses(cur).slice(0, 1);
+    const basePart = curSemantic.length ? `${curTag}.${cssEscapeValue(curSemantic[0])}` : curTag;
+    const sameBaseSiblings = Array.from(parentEl.children).filter((c) => {
+      if (c.tagName !== cur!.tagName) return false;
+      if (!curSemantic.length) return true;
+      return getSemanticClasses(c).includes(curSemantic[0]);
+    });
     const sameTag = Array.from(parentEl.children).filter((c) => c.tagName === cur!.tagName);
-    const part = sameTag.length > 1 ? `${tag}:nth-of-type(${sameTag.indexOf(cur) + 1})` : tag;
+    const part =
+      sameBaseSiblings.length > 1
+        ? `${basePart}:nth-of-type(${sameTag.indexOf(cur) + 1})`
+        : basePart;
     parts.unshift(part);
     if (parentEl === item) break;
     cur = parentEl;
@@ -36,36 +138,60 @@ function uniqueName(base: string, usedNames: Set<string>): string {
   return name;
 }
 
-const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template']);
-const BLOCK_TAGS = new Set([
-  'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'ul', 'ol', 'li', 'table', 'tr', 'td', 'th',
-  'section', 'article', 'header', 'footer', 'blockquote', 'pre', 'dl', 'dt', 'dd'
-]);
+function formatTokenLabel(raw: string): string | null {
+  const stripped = raw.replace(/^[a-z]-/i, '').replace(/[-_]+/g, ' ').trim();
+  if (!stripped || stripped.length < 2 || stripped.length > 28) return null;
+  if (!/^[a-zA-Z0-9 ]+$/.test(stripped)) return null;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
 
 function inferColumnLabel(el: Element, fallback: string): string {
   const tag = el.tagName.toLowerCase();
   if (/^h[1-6]$/.test(tag)) return 'Title';
-  const cls = Array.from(el.classList).find((c) => !c.startsWith('openscrape-') && c.length >= 2 && c.length <= 24);
-  if (cls) {
-    const clean = cls.replace(/[-_]+/g, ' ').trim();
-    if (/^[a-zA-Z0-9 ]+$/.test(clean)) {
-      return clean.charAt(0).toUpperCase() + clean.slice(1);
-    }
+
+  const itemprop = el.getAttribute('itemprop');
+  if (itemprop) {
+    const label = formatTokenLabel(itemprop.replace(/([a-z])([A-Z])/g, '$1 $2'));
+    if (label) return label;
   }
+
+  const aria = el.getAttribute('aria-label');
+  if (aria && aria.length <= 24 && !/\d{2,}/.test(aria)) {
+    const clean = aria.trim();
+    if (clean) return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
+
+  const semanticCls = getSemanticClasses(el);
+  for (const cls of semanticCls) {
+    const label = formatTokenLabel(cls);
+    if (label) return label;
+  }
+
   return fallback;
+}
+
+function hasDirectNonWhitespaceText(el: Element): boolean {
+  return Array.from(el.childNodes).some(
+    (n) => n.nodeType === 3 && normalizeText(n.textContent).length > 0
+  );
+}
+
+function hasBlockDescendant(el: Element): boolean {
+  return Array.from(el.querySelectorAll('*')).some(
+    (desc) => !isHiddenElement(desc) && BLOCK_TAGS.has(desc.tagName.toLowerCase())
+  );
 }
 
 function collectAtomicTextElements(rootItem: Element): Element[] {
   const result: Element[] = [];
 
   function walk(el: Element): void {
-    const tag = el.tagName.toLowerCase();
-    if (SKIP_TAGS.has(tag)) return;
+    if (el !== rootItem && isHiddenElement(el)) return;
+    if (SKIP_TAGS.has(el.tagName.toLowerCase())) return;
     const text = normalizeText(el.textContent);
     if (!text) return;
 
-    const childEls = Array.from(el.children).filter((c) => !SKIP_TAGS.has(c.tagName.toLowerCase()));
+    const childEls = Array.from(el.children).filter((c) => !isHiddenElement(c));
     const textChildren = childEls.filter((c) => normalizeText(c.textContent).length > 0);
 
     if (textChildren.length === 0) {
@@ -73,15 +199,31 @@ function collectAtomicTextElements(rootItem: Element): Element[] {
       return;
     }
 
-    // Single wrapper child with identical text (e.g. <h2><a href="...">Title</a></h2>)
-    if (textChildren.length === 1 && normalizeText(textChildren[0].textContent) === text) {
+    const tag = el.tagName.toLowerCase();
+    const isProseWrapper = el !== rootItem && INLINE_WRAPPER_TAGS.has(tag);
+
+    // Flatten single inline formatting wrapper (e.g. <h2><a href="...">Title</a></h2>),
+    // but keep descending through layout containers (e.g. <article><div class="grid">...</div></article>).
+    if (
+      isProseWrapper &&
+      textChildren.length === 1 &&
+      normalizeText(textChildren[0].textContent) === text &&
+      !BLOCK_TAGS.has(textChildren[0].tagName.toLowerCase()) &&
+      !hasBlockDescendant(textChildren[0])
+    ) {
       result.push(el);
       return;
     }
 
-    // Inline formatted block (e.g. <p>Price: <strong>$10</strong></p>) with no nested block containers
+    // Inline formatted prose (e.g. <p>Price: <strong>$10</strong></p>) with direct text & no block children
     const hasBlockChild = textChildren.some((c) => BLOCK_TAGS.has(c.tagName.toLowerCase()));
-    if (!hasBlockChild && textChildren.length <= 3 && text.length <= 240) {
+    if (
+      isProseWrapper &&
+      !hasBlockChild &&
+      hasDirectNonWhitespaceText(el) &&
+      textChildren.length <= 3 &&
+      text.length <= 240
+    ) {
       result.push(el);
       return;
     }
@@ -153,71 +295,156 @@ function suggestTableRowFields(sampleItems: Element[]): FieldDef[] {
   return fields;
 }
 
+interface FieldCandidate {
+  key: string;
+  baseName: string | null;
+  kind: FieldDef['kind'];
+  selector: string;
+  attribute?: string;
+  dna?: FieldDef['dna'];
+  orderSum: number;
+  seenCount: number;
+}
+
+function isUsefulLink(el: Element): boolean {
+  const href = (el.getAttribute('href') || '').trim().toLowerCase();
+  return Boolean(href && href !== '#' && !href.startsWith('javascript:'));
+}
+
 export function suggestFields(item: Element, allItems?: Element[]): FieldDef[] {
-  const sampleItems = (allItems && allItems.length > 0 ? allItems : [item]).slice(0, 6);
+  const sampleItems = (allItems && allItems.length > 0 ? allItems : [item]).slice(0, 12);
   if (item.tagName.toLowerCase() === 'tr') {
     return suggestTableRowFields(sampleItems);
   }
 
-  const fields: FieldDef[] = [];
-  const usedIds = new Set<string>();
-  const usedNames = new Set<string>();
-  const seenKeys = new Set<string>();
+  const candidates = new Map<string, FieldCandidate>();
 
-  function addField(key: string, candidate: Omit<FieldDef, 'id'>, sourceEl?: Element, sourceRoot?: Element): void {
-    if (seenKeys.has(key) || fields.length >= 16) return;
-    seenKeys.add(key);
-    const idBase = candidate.kind === 'text' ? 'text' : candidate.kind;
+  function register(
+    key: string,
+    baseName: string | null,
+    kind: FieldDef['kind'],
+    selector: string,
+    domOrder: number,
+    attribute?: string,
+    sourceEl?: Element,
+    sourceRoot?: Element
+  ): void {
+    const existing = candidates.get(key);
+    if (existing) {
+      existing.orderSum += domOrder;
+      existing.seenCount++;
+      return;
+    }
+    if (candidates.size >= 36) return;
     const dna =
       sourceEl && sourceRoot && sourceEl !== sourceRoot
         ? captureElementDna(sourceEl, sourceRoot)
         : undefined;
-    fields.push({
-      id: uniqueId(idBase, usedIds),
-      name: uniqueName(candidate.name, usedNames),
-      kind: candidate.kind,
-      selector: candidate.selector,
-      attribute: candidate.attribute,
-      dna
+    candidates.set(key, {
+      key,
+      baseName,
+      kind,
+      selector,
+      attribute,
+      dna,
+      orderSum: domOrder,
+      seenCount: 1
     });
   }
 
   for (const sample of sampleItems) {
     // 1. Atomic text blocks in DOM order
     const textEls = collectAtomicTextElements(sample);
-    for (const el of textEls) {
-      const sel = relativeSelector(sample, el);
-      const label = inferColumnLabel(el, fields.filter((f) => f.kind === 'text').length === 0 ? 'Text' : `Column ${fields.length + 1}`);
-      addField(`text:${sel}`, { name: label, kind: 'text', selector: sel }, el, sample);
-    }
+    textEls.forEach((el, idx) => {
+      const sel = relativeSelector(sample, el, sampleItems);
+      const label = inferColumnLabel(el, '');
+      register(`text:${sel}`, label || null, 'text', sel, idx, undefined, el, sample);
+    });
 
-    // 2. Links
-    const links = sample.matches('a[href]')
+    // 2. Links (prefer visible non-hidden links first, ignore anchor/js placeholders)
+    const rawLinks = sample.matches('a[href]')
       ? [sample]
-      : Array.from(sample.querySelectorAll('a[href]')).slice(0, 3);
-    for (const link of links) {
-      const sel = relativeSelector(sample, link);
-      addField(`link:${sel}`, { name: 'Link', kind: 'link', selector: sel, attribute: 'href' }, link, sample);
-    }
+      : Array.from(sample.querySelectorAll('a[href]'));
+    const usefulLinks = rawLinks.filter(isUsefulLink);
+    const orderedLinks = [
+      ...usefulLinks.filter((l) => !isHiddenElement(l)),
+      ...usefulLinks.filter((l) => isHiddenElement(l))
+    ].slice(0, 6);
+    orderedLinks.forEach((link, idx) => {
+      const sel = relativeSelector(sample, link, sampleItems);
+      register(`link:${sel}`, 'Link', 'link', sel, 1000 + idx, 'href', link, sample);
+    });
 
-    // 3. Images & alt text
-    const imgs = sample.matches('img[src]')
+    // 3. Images & non-empty alt text
+    const imgs = (sample.matches('img[src]')
       ? [sample]
-      : Array.from(sample.querySelectorAll('img[src]')).slice(0, 2);
-    for (const img of imgs) {
-      const sel = relativeSelector(sample, img);
-      addField(`image:${sel}`, { name: 'Image', kind: 'image', selector: sel, attribute: 'src' }, img, sample);
-      if (img.getAttribute('alt') !== null) {
-        addField(`attr:${sel}:alt`, { name: 'Image alt', kind: 'attribute', selector: sel, attribute: 'alt' }, img, sample);
+      : Array.from(sample.querySelectorAll('img[src]'))
+    ).slice(0, 4);
+    imgs.forEach((img, idx) => {
+      const sel = relativeSelector(sample, img, sampleItems);
+      register(`image:${sel}`, 'Image', 'image', sel, 2000 + idx, 'src', img, sample);
+      if ((img.getAttribute('alt') || '').trim().length > 0) {
+        register(`attr:${sel}:alt`, 'Image alt', 'attribute', sel, 2000 + idx + 0.5, 'alt', img, sample);
       }
-    }
+    });
 
     // 4. Title attributes
     const titleEl = sample.querySelector('[title]');
-    if (titleEl) {
-      const sel = relativeSelector(sample, titleEl);
-      addField(`attr:${sel}:title`, { name: 'Title', kind: 'attribute', selector: sel, attribute: 'title' }, titleEl, sample);
+    if (titleEl && (titleEl.getAttribute('title') || '').trim().length > 0) {
+      const sel = relativeSelector(sample, titleEl, sampleItems);
+      register(`attr:${sel}:title`, 'Title', 'attribute', sel, 3000, 'title', titleEl, sample);
     }
+  }
+
+  // Align text columns by average DOM order across sampled rows, keeping links/images after text
+  const kindRank: Record<FieldDef['kind'], number> = { text: 0, link: 1, image: 2, attribute: 3 };
+  const sorted = Array.from(candidates.values()).sort((a, b) => {
+    const kr = kindRank[a.kind] - kindRank[b.kind];
+    if (kr !== 0) return kr;
+    return a.orderSum / a.seenCount - b.orderSum / b.seenCount;
+  });
+
+  // Prune all-empty columns and duplicate link URLs across the sampled items
+  const fields: FieldDef[] = [];
+  const usedIds = new Set<string>();
+  const usedNames = new Set<string>();
+  const seenLinkValueVectors: string[][] = [];
+
+  for (const cand of sorted) {
+    if (fields.length >= 20) break;
+    const probeField: FieldDef = {
+      id: 'probe',
+      name: 'probe',
+      kind: cand.kind,
+      selector: cand.selector,
+      attribute: cand.attribute,
+      dna: cand.dna
+    };
+    const vals = sampleItems.map((s) => extractFieldValue(s, probeField));
+    const nonEmptyCount = vals.filter((v) => v.length > 0).length;
+    if (nonEmptyCount === 0) continue;
+
+    if (cand.kind === 'link') {
+      const isDuplicateLink = seenLinkValueVectors.some((prevVals) =>
+        vals.every((v, i) => !v || v === prevVals[i])
+      );
+      if (isDuplicateLink) continue;
+      seenLinkValueVectors.push(vals);
+    }
+
+    const fallbackName =
+      cand.kind === 'text' && !fields.some((f) => f.kind === 'text')
+        ? 'Text'
+        : `Column ${fields.length + 1}`;
+    const idBase = cand.kind === 'text' ? 'text' : cand.kind;
+    fields.push({
+      id: uniqueId(idBase, usedIds),
+      name: uniqueName(cand.baseName || fallbackName, usedNames),
+      kind: cand.kind,
+      selector: cand.selector,
+      attribute: cand.attribute,
+      dna: cand.dna
+    });
   }
 
   if (fields.length === 0) {
