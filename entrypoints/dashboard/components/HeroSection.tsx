@@ -205,9 +205,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <button type="button" className="btn btn-sm btn-primary" disabled={isRunning} onClick={onReopenAndResume}>
                 {t('hero.reopenAndResume')}
               </button>
-              <button type="button" className="btn btn-sm btn-secondary" disabled={isRunning} onClick={onResumeOnCurrentTab}>
-                {t('hero.resumeOnCurrentTab')}
-              </button>
             </div>
           )}
           {(!currentPreview || draftFields.length === 0) && activeTab && (
