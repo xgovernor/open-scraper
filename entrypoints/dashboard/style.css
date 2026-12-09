@@ -64,3 +64,23 @@ dd { margin: 0; font-size: 13px; word-break: break-word; }
 .preview-table td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn-small { padding: 6px 8px; font-size: 12px; }
 h3 { margin: 8px 0; font-size: 15px; }
+
+
+/* Simplified dashboard layout */
+.app-simple { max-width: 980px; }
+.stack { display: grid; gap: 16px; }
+.row-between { justify-content: space-between; align-items: flex-start; }
+.compact div { grid-template-columns: 80px 1fr; }
+.small { font-size: 12px; }
+.details { border: 1px solid var(--line); border-radius: 10px; background: #fbfdfb; }
+.details summary { cursor: pointer; padding: 10px 12px; font-weight: 600; color: #33423a; }
+.details-body { padding: 0 12px 12px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); user-select: none; }
+.toggle input { width: 16px; height: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 10px 0 6px; }
+.form-grid label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+#tab-summary { margin-bottom: 0; }
+@media (max-width: 800px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .row-between { flex-direction: column; }
+}

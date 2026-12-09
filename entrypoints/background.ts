@@ -32,9 +32,18 @@ function tabToTarget(tab: { id?: number; url?: string; title?: string }): Target
 }
 
 async function getActiveTab(): Promise<TargetTab | null> {
-  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-  const tab = tabs.find((t) => typeof t.id === 'number' && isSupportedPageUrl(t.url));
-  return tab ? tabToTarget(tab) : null;
+  const all = await browser.tabs.query({ active: true });
+  const dashboardUrl = browser.runtime.getURL(DASHBOARD_PATH);
+  const candidates = all.filter((t) => typeof t.id === 'number' && isSupportedPageUrl(t.url) && !t.url?.startsWith(dashboardUrl));
+  if (candidates.length === 0) return null;
+  try {
+    const win = await browser.windows.getLastFocused({ windowTypes: ['normal'] });
+    const inWin = candidates.find((t) => t.windowId === win.id);
+    if (inWin) return tabToTarget(inWin);
+  } catch {
+    // ignore
+  }
+  return tabToTarget(candidates[0]);
 }
 
 async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<void> {
@@ -104,13 +113,19 @@ async function getDraft(): Promise<DashboardGetDraftResponse> {
 async function openOrFocusDashboard(): Promise<void> {
   const dashboardUrl = browser.runtime.getURL(DASHBOARD_PATH);
   const existing = await browser.tabs.query({ url: dashboardUrl });
-  const match = existing.find((t) => typeof t.id === 'number');
-  if (match?.id) {
+  const match = existing.find((t) => typeof t.id === 'number' && typeof t.windowId === 'number');
+  if (match?.id && typeof match.windowId === 'number') {
+    await browser.windows.update(match.windowId, { focused: true });
     await browser.tabs.update(match.id, { active: true });
-    if (typeof match.windowId === 'number') await browser.windows.update(match.windowId, { focused: true });
     return;
   }
-  await browser.tabs.create({ url: dashboardUrl });
+  await browser.windows.create({
+    url: dashboardUrl,
+    type: 'popup',
+    width: 980,
+    height: 760,
+    focused: true
+  });
 }
 
 async function navigateTab(tabId: number, url: string): Promise<DashboardNavigateTabResponse> {

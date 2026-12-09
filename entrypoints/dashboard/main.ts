@@ -48,6 +48,9 @@ const urlTemplateInput = mustGet<HTMLInputElement>('url-template');
 const nextSelectorInput = mustGet<HTMLInputElement>('next-selector');
 const nextSelectorWrap = mustGet<HTMLElement>('next-selector-wrap');
 const urlTemplateWrap = mustGet<HTMLElement>('url-template-wrap');
+const advancedToggle = mustGet<HTMLInputElement>('advanced-toggle');
+const advancedPanel = mustGet<HTMLElement>('advanced-panel');
+const tabSummary = mustGet<HTMLElement>('tab-summary');
 const delayMsInput = mustGet<HTMLInputElement>('delay-ms');
 const jitterMsInput = mustGet<HTMLInputElement>('jitter-ms');
 const timeoutMsInput = mustGet<HTMLInputElement>('timeout-ms');
@@ -94,6 +97,9 @@ function renderTab(tab: TargetTab | null): void {
   tabTitle.textContent = tab?.title ?? '-';
   tabUrl.textContent = tab?.url ?? '-';
   tabIdEl.textContent = tab ? String(tab.id) : '-';
+  tabSummary.textContent = tab
+    ? 'Ready to scrape the active browser tab.'
+    : 'No active http/https tab found. Open a page, then refresh.';
 }
 function showResult(value: unknown): void { pingResult.textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2); }
 function setRunMessage(msg: string): void { runMessage.textContent = msg; }
@@ -283,15 +289,16 @@ async function loadDraft(): Promise<void> {
 
 function getConfigFromUi(): SessionConfig | null {
   if (!currentPreview || draftFields.length === 0) {
-    setRunMessage('Pick fields before starting a run.');
+    setRunMessage('Pick a list/table first (step 2), then start scraping.');
     return null;
   }
-  const mode = crawlMode.value as SessionConfig['mode'];
+  const selectedMode = crawlMode.value as SessionConfig['mode'] | 'single-page';
+  const mode = (selectedMode === 'single-page' ? 'url-range' : selectedMode) as SessionConfig['mode'];
   const config: SessionConfig = {
     mode,
     name: sessionName.value.trim() || 'openscrape-run',
     startUrl: currentPreview.pageUrl,
-    urlTemplate: mode === 'url-range' ? urlTemplateInput.value.trim() : undefined,
+    urlTemplate: mode === 'url-range' ? (selectedMode === 'single-page' ? currentPreview.pageUrl : urlTemplateInput.value.trim()) : undefined,
     nextSelector: mode === 'next-button' ? nextSelectorInput.value.trim() : undefined,
     itemSelector: currentPreview.itemSelector,
     fields: draftFields.map((f) => ({ ...f })),
@@ -301,7 +308,7 @@ function getConfigFromUi(): SessionConfig | null {
       jitterMs: Math.max(0, Number(jitterMsInput.value || 0)),
       timeoutMs: Math.max(1000, Number(timeoutMsInput.value || 15000)),
       maxRetries: Math.max(0, Number(maxRetriesInput.value || 0)),
-      maxPages: Math.max(1, Number(maxPagesInput.value || 1)),
+      maxPages: selectedMode === 'single-page' ? 1 : Math.max(1, Number(maxPagesInput.value || 1)),
       maxScrollsPerPage: Math.max(1, Number(maxPagesInput.value || 1))
     }
   };
@@ -403,7 +410,6 @@ async function processExtraction(session: SessionState, pageIndex: number, sourc
   }
   const added = await addRows(toSave);
   session.totals.rowsSaved += added.saved;
-  session.totals.duplicates += added.duplicates; // race/constraint safety
   await appendRowsToExports(session, toSave.slice(0, added.saved));
 }
 
@@ -638,6 +644,9 @@ function syncModeUi(): void {
   urlTemplateWrap.style.display = mode === 'url-range' ? '' : 'none';
   nextSelectorWrap.style.display = mode === 'next-button' ? '' : 'none';
 }
+function syncAdvancedUi(): void {
+  advancedPanel.style.display = advancedToggle.checked ? '' : 'none';
+}
 
 async function restoreLastSession(): Promise<void> {
   const sessions = await getAllSessions();
@@ -670,9 +679,9 @@ async function restoreLastSession(): Promise<void> {
     session.status = 'paused';
     session.lastError = session.lastError || 'Interrupted; ready to resume from checkpoint.';
     await persistSession(session);
-    setRunMessage('Previous run was interrupted. Click Start / Resume to continue from checkpoint.');
+    setRunMessage('Previous run was interrupted. Click Start scraping to continue from checkpoint.');
   } else if (session.status === 'paused') {
-    setRunMessage('Paused session loaded. Click Start / Resume to continue from checkpoint.');
+    setRunMessage('Paused session loaded. Click Start scraping to continue from checkpoint.');
   } else {
     setRunMessage(`Loaded session: ${session.status}.`);
   }
@@ -692,8 +701,10 @@ exportCsvBtn.addEventListener('click', () => void exportCsv());
 exportJsonlBtn.addEventListener('click', () => void exportJsonl());
 exportXlsxBtn.addEventListener('click', () => void exportXlsx());
 crawlMode.addEventListener('change', syncModeUi);
+advancedToggle.addEventListener('change', syncAdvancedUi);
 
 syncModeUi();
+syncAdvancedUi();
 setSessionStatus('idle');
 void refreshActiveTab();
 void loadDraft();

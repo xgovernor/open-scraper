@@ -3,68 +3,71 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpenScrape Dashboard</title>
+    <title>OpenScrape</title>
   </head>
   <body>
-    <div id="app">
+    <div id="app" class="app-simple">
       <header class="header">
         <div>
           <p class="eyebrow">OpenScrape</p>
-          <h1>Dashboard</h1>
-          <p class="sub">Local-first, resumable scraper (URL-range recommended for large runs)</p>
+          <h1>Scrape this page</h1>
+          <p class="sub">Simple by default. Use Advanced for big multi-page runs.</p>
         </div>
         <div id="status-pill" class="pill pill-idle">Idle</div>
       </header>
 
-      <main class="grid">
+      <main class="stack">
         <section class="card">
-          <h2>Active tab</h2>
-          <p class="muted">Select the browser tab you want to scrape.</p>
-          <div class="row">
-            <button id="refresh-tab" class="btn">Refresh active tab</button>
-            <button id="open-benchmark" class="btn btn-secondary">Open benchmark page</button>
+          <div class="row row-between">
+            <div>
+              <h2>1. Target page</h2>
+              <p class="muted" id="tab-summary">Detecting active tab...</p>
+            </div>
+            <div class="row">
+              <button id="refresh-tab" class="btn">Refresh tab</button>
+              <button id="open-benchmark" class="btn btn-secondary">Open example</button>
+            </div>
           </div>
-          <dl class="meta">
+          <dl class="meta compact">
             <div><dt>Title</dt><dd id="tab-title">-</dd></div>
             <div><dt>URL</dt><dd id="tab-url">-</dd></div>
-            <div><dt>Tab ID</dt><dd id="tab-id">-</dd></div>
+            <div style="display:none"><dt>ID</dt><dd id="tab-id">-</dd></div>
           </dl>
         </section>
 
         <section class="card">
-          <h2>Connection / picker</h2>
-          <p class="muted">Verify connection, then pick a repeating row/card on the page.</p>
+          <h2>2. Select data</h2>
+          <p class="muted">Pick one repeating row/card on the page. You can adjust columns after.</p>
           <div class="row">
-            <button id="ping-tab" class="btn btn-primary">Ping content script</button>
-            <button id="start-picker" class="btn btn-secondary">Pick repeating item</button>
-          </div>
-          <pre id="ping-result" class="result">No check yet.</pre>
-        </section>
-
-        <section class="card card-full">
-          <h2>Selection & fields</h2>
-          <p class="muted">Pick a repeating row/card, then adjust fields and dedupe key before crawling.</p>
-          <dl class="meta">
-            <div><dt>Source</dt><dd id="selection-source">-</dd></div>
-            <div><dt>Selector</dt><dd id="selection-selector">-</dd></div>
-            <div><dt>Items</dt><dd id="selection-count">0</dd></div>
-          </dl>
-          <div class="table-wrap">
-            <table class="fields-table">
-              <thead><tr><th>Name</th><th>Kind</th><th>Selector</th><th>Attribute</th><th></th></tr></thead>
-              <tbody id="fields-body"></tbody>
-            </table>
-          </div>
-          <div class="row">
-            <button id="add-field" class="btn">Add field</button>
+            <button id="start-picker" class="btn btn-primary">Pick list / table</button>
+            <button id="ping-tab" class="btn">Check connection</button>
             <button id="refresh-preview" class="btn btn-secondary">Refresh preview</button>
-            <label class="inline-label">Dedupe key
-              <select id="dedupe-key" class="select"></select>
-            </label>
-            <button id="save-draft" class="btn btn-primary">Save draft</button>
           </div>
-          <p id="draft-status" class="muted">No draft saved.</p>
-          <h3>Preview rows</h3>
+          <p id="picker-hint" class="muted small">Tip: click a product/card/row in the page. Press Esc to cancel.</p>
+          <dl class="meta compact">
+            <div><dt>Selected</dt><dd id="selection-source">-</dd></div>
+            <div><dt>Items found</dt><dd id="selection-count">0</dd></div>
+          </dl>
+          <details class="details">
+            <summary>Columns & dedupe key</summary>
+            <div class="details-body">
+              <div class="table-wrap">
+                <table class="fields-table">
+                  <thead><tr><th>Name</th><th>Kind</th><th>Selector</th><th>Attribute</th><th></th></tr></thead>
+                  <tbody id="fields-body"></tbody>
+                </table>
+              </div>
+              <div class="row">
+                <button id="add-field" class="btn">Add column</button>
+                <label class="inline-label">Dedupe key
+                  <select id="dedupe-key" class="select"></select>
+                </label>
+                <button id="save-draft" class="btn btn-secondary">Save draft</button>
+              </div>
+              <p id="draft-status" class="muted small">No draft saved.</p>
+            </div>
+          </details>
+          <h3>Preview</h3>
           <div class="table-wrap">
             <table class="preview-table">
               <thead id="preview-head"></thead>
@@ -73,52 +76,70 @@
           </div>
         </section>
 
-        <section class="card card-full">
-          <h2>Crawl run</h2>
-          <p class="muted">URL-range is safest for 20k–30k records. Next/scroll modes reuse the same pipeline.</p>
-          <div class="form-grid">
-            <label>Mode
-              <select id="crawl-mode" class="select">
-                <option value="url-range">URL range (recommended)</option>
-                <option value="next-button">Next button</option>
-                <option value="infinite-scroll">Infinite scroll</option>
-              </select>
-            </label>
-            <label>Session name<input id="session-name" class="input" value="openscrape-run" /></label>
-            <label id="url-template-wrap">URL template<input id="url-template" class="input" value="https://ratings.com.bd/hospital/page/{1..2402}/" /></label>
-            <label id="next-selector-wrap" style="display:none">Next selector<input id="next-selector" class="input" placeholder="a.next, button[rel=next]" /></label>
-            <label>Delay (ms)<input id="delay-ms" class="input" type="number" value="1000" min="0" /></label>
-            <label>Jitter (ms)<input id="jitter-ms" class="input" type="number" value="400" min="0" /></label>
-            <label>Timeout (ms)<input id="timeout-ms" class="input" type="number" value="15000" min="1000" /></label>
-            <label>Max retries<input id="max-retries" class="input" type="number" value="3" min="0" /></label>
-            <label>Max pages/scrolls<input id="max-pages" class="input" type="number" value="5000" min="1" /></label>
+        <section class="card">
+          <div class="row row-between">
+            <div>
+              <h2>3. Run & export</h2>
+              <p class="muted">Start scrapes current selection. Export anytime.</p>
+            </div>
+            <label class="toggle"><input id="advanced-toggle" type="checkbox" /> Advanced options</label>
           </div>
+
+          <div id="advanced-panel" class="advanced" style="display:none">
+            <div class="form-grid">
+              <label>Mode
+                <select id="crawl-mode" class="select">
+                  <option value="single-page">Current page only</option>
+                  <option value="url-range">URL range (recommended for many pages)</option>
+                  <option value="next-button">Next button</option>
+                  <option value="infinite-scroll">Infinite scroll</option>
+                </select>
+              </label>
+              <label>Session name<input id="session-name" class="input" value="openscrape-run" /></label>
+              <label id="url-template-wrap">URL template<input id="url-template" class="input" value="https://ratings.com.bd/hospital/page/{1..2402}/" /></label>
+              <label id="next-selector-wrap" style="display:none">Next selector<input id="next-selector" class="input" placeholder="a.next, button[rel=next]" /></label>
+              <label>Delay (ms)<input id="delay-ms" class="input" type="number" value="1000" min="0" /></label>
+              <label>Jitter (ms)<input id="jitter-ms" class="input" type="number" value="400" min="0" /></label>
+              <label>Timeout (ms)<input id="timeout-ms" class="input" type="number" value="15000" min="1000" /></label>
+              <label>Max retries<input id="max-retries" class="input" type="number" value="3" min="0" /></label>
+              <label>Max pages/scrolls<input id="max-pages" class="input" type="number" value="5000" min="1" /></label>
+            </div>
+            <p class="muted small">URL range is the safest mode for 20k–30k records. Use Next/Scroll for sites without page URLs.</p>
+          </div>
+
           <div class="row">
-            <button id="start-run" class="btn btn-primary">Start / Resume</button>
+            <button id="start-run" class="btn btn-primary">Start scraping</button>
             <button id="pause-run" class="btn">Pause</button>
             <button id="stop-run" class="btn">Stop</button>
             <button id="export-csv" class="btn btn-secondary">Export CSV</button>
             <button id="export-jsonl" class="btn btn-secondary">Export JSONL</button>
             <button id="export-xlsx" class="btn btn-secondary">Export Excel (.xls)</button>
           </div>
+
           <div class="stats">
-            <div class="stat"><span class="label">Session status</span><span id="session-status" class="value">idle</span></div>
+            <div class="stat"><span class="label">Status</span><span id="session-status" class="value">idle</span></div>
             <div class="stat"><span class="label">Connection</span><span id="connection-status" class="value">idle</span></div>
             <div class="stat"><span class="label">Pages</span><span id="stat-pages" class="value">0</span></div>
             <div class="stat"><span class="label">Rows saved</span><span id="stat-saved" class="value">0</span></div>
             <div class="stat"><span class="label">Rows extracted</span><span id="stat-extracted" class="value">0</span></div>
             <div class="stat"><span class="label">Duplicates</span><span id="stat-duplicates" class="value">0</span></div>
           </div>
-          <p id="run-message" class="muted">No run yet.</p>
+          <p id="run-message" class="muted">Ready.</p>
           <p id="last-checkpoint" class="footnote">Last checkpoint: -</p>
-          <h3>Recent saved rows</h3>
-          <div class="table-wrap">
-            <table class="preview-table">
-              <thead id="recent-head"></thead>
-              <tbody id="recent-body"></tbody>
-            </table>
-          </div>
-          <p class="footnote">Local-first defaults: no telemetry, no remote code, no backend. Data stored in IndexedDB + OPFS exports.</p>
+          <p id="ping-result" class="muted small" style="display:none"></p>
+
+          <details class="details">
+            <summary>Recent saved rows</summary>
+            <div class="details-body">
+              <div class="table-wrap">
+                <table class="preview-table">
+                  <thead id="recent-head"></thead>
+                  <tbody id="recent-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+          <p class="footnote">Local-first: no telemetry, no backend. Data stays in your browser.</p>
         </section>
       </main>
     </div>
