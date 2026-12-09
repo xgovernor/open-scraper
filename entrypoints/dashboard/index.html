@@ -11,7 +11,7 @@
         <div>
           <p class="eyebrow">OpenScrape</p>
           <h1>Dashboard</h1>
-          <p class="sub">Local-first scraper control plane (v1 scaffold)</p>
+          <p class="sub">Local-first, resumable scraper (URL-range recommended for large runs)</p>
         </div>
         <div id="status-pill" class="pill pill-idle">Idle</div>
       </header>
@@ -32,8 +32,8 @@
         </section>
 
         <section class="card">
-          <h2>Connection check</h2>
-          <p class="muted">Verifies dashboard -> background -> content-script roundtrip.</p>
+          <h2>Connection / picker</h2>
+          <p class="muted">Verify connection, then pick a repeating row/card on the page.</p>
           <div class="row">
             <button id="ping-tab" class="btn btn-primary">Ping content script</button>
             <button id="start-picker" class="btn btn-secondary">Pick repeating item</button>
@@ -74,15 +74,51 @@
         </section>
 
         <section class="card card-full">
-          <h2>Session (scaffold)</h2>
-          <p class="muted">Crawl engine is not implemented yet (next ticket). Draft capture is ready.</p>
+          <h2>Crawl run</h2>
+          <p class="muted">URL-range is safest for 20k–30k records. Next/scroll modes reuse the same pipeline.</p>
+          <div class="form-grid">
+            <label>Mode
+              <select id="crawl-mode" class="select">
+                <option value="url-range">URL range (recommended)</option>
+                <option value="next-button">Next button</option>
+                <option value="infinite-scroll">Infinite scroll</option>
+              </select>
+            </label>
+            <label>Session name<input id="session-name" class="input" value="openscrape-run" /></label>
+            <label id="url-template-wrap">URL template<input id="url-template" class="input" value="https://ratings.com.bd/hospital/page/{1..2402}/" /></label>
+            <label id="next-selector-wrap" style="display:none">Next selector<input id="next-selector" class="input" placeholder="a.next, button[rel=next]" /></label>
+            <label>Delay (ms)<input id="delay-ms" class="input" type="number" value="1000" min="0" /></label>
+            <label>Jitter (ms)<input id="jitter-ms" class="input" type="number" value="400" min="0" /></label>
+            <label>Timeout (ms)<input id="timeout-ms" class="input" type="number" value="15000" min="1000" /></label>
+            <label>Max retries<input id="max-retries" class="input" type="number" value="3" min="0" /></label>
+            <label>Max pages/scrolls<input id="max-pages" class="input" type="number" value="5000" min="1" /></label>
+          </div>
+          <div class="row">
+            <button id="start-run" class="btn btn-primary">Start / Resume</button>
+            <button id="pause-run" class="btn">Pause</button>
+            <button id="stop-run" class="btn">Stop</button>
+            <button id="export-csv" class="btn btn-secondary">Export CSV</button>
+            <button id="export-jsonl" class="btn btn-secondary">Export JSONL</button>
+            <button id="export-xlsx" class="btn btn-secondary">Export Excel (.xls)</button>
+          </div>
           <div class="stats">
             <div class="stat"><span class="label">Session status</span><span id="session-status" class="value">idle</span></div>
             <div class="stat"><span class="label">Connection</span><span id="connection-status" class="value">idle</span></div>
-            <div class="stat"><span class="label">Pages</span><span class="value">0</span></div>
-            <div class="stat"><span class="label">Rows saved</span><span class="value">0</span></div>
+            <div class="stat"><span class="label">Pages</span><span id="stat-pages" class="value">0</span></div>
+            <div class="stat"><span class="label">Rows saved</span><span id="stat-saved" class="value">0</span></div>
+            <div class="stat"><span class="label">Rows extracted</span><span id="stat-extracted" class="value">0</span></div>
+            <div class="stat"><span class="label">Duplicates</span><span id="stat-duplicates" class="value">0</span></div>
           </div>
-          <p class="footnote">Local-first defaults: no telemetry, no remote code, no backend.</p>
+          <p id="run-message" class="muted">No run yet.</p>
+          <p id="last-checkpoint" class="footnote">Last checkpoint: -</p>
+          <h3>Recent saved rows</h3>
+          <div class="table-wrap">
+            <table class="preview-table">
+              <thead id="recent-head"></thead>
+              <tbody id="recent-body"></tbody>
+            </table>
+          </div>
+          <p class="footnote">Local-first defaults: no telemetry, no remote code, no backend. Data stored in IndexedDB + OPFS exports.</p>
         </section>
       </main>
     </div>

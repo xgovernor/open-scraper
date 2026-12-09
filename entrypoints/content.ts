@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type BackgroundToContentMessage, type ContentToBackgroundResponse, type ContentPickerResultMessage } from '../shared/protocol';
+import { PROTOCOL_VERSION, type BackgroundToContentMessage, type DashboardExtractPageResponse as ContentExtractPageResponse, type DashboardNextResponse as ContentNextResponse, type ContentToBackgroundResponse, type ContentPickerResultMessage } from '../shared/protocol';
 import { buildSelectionPreview, extractRows } from '../core/extract';
 
 const HOVER_OUTLINE = '2px solid #2f7df6';
@@ -97,7 +97,6 @@ function onClick(event: MouseEvent) {
     selected = Array.from(document.querySelectorAll(preview.itemSelector)).slice(0, 50);
     highlight(selected, SELECTED_OUTLINE);
     stopPicker();
-    // keep selected outline briefly visible
     setTimeout(() => {
       clearOutlined(selected);
       selected = [];
@@ -118,6 +117,67 @@ function startPicker() {
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
+}
+
+function detectBlockedReason(): string | undefined {
+  const title = (document.title || '').toLowerCase();
+  const body = (document.body?.innerText || '').slice(0, 5000).toLowerCase();
+  const text = `${title}\n${body}`;
+  const patterns: Array<[RegExp, string]> = [
+    [/captcha|recaptcha|hcaptcha|cloudflare/, 'captcha/block challenge detected'],
+    [/unusual traffic|verify you are human|are you a robot/, 'bot verification detected'],
+    [/access denied|forbidden|403/, 'access denied page detected'],
+    [/too many requests|rate limit|429/, 'rate limit detected'],
+    [/sign in|log in|login required/, 'login wall detected']
+  ];
+  for (const [re, reason] of patterns) {
+    if (re.test(text)) return reason;
+  }
+  return undefined;
+}
+
+async function waitForChange(itemSelector: string, beforeCount: number, beforeFirst: string, timeoutMs: number): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const items = Array.from(document.querySelectorAll(itemSelector));
+    const count = items.length;
+    const first = (items[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (count !== beforeCount || (first && first !== beforeFirst)) return true;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
+}
+
+async function clickNext(nextSelector: string, itemSelector: string, timeoutMs: number): Promise<ContentNextResponse> {
+  try {
+    const blocked = detectBlockedReason();
+    if (blocked) return { ok: true, value: { changed: false, blocked, url: location.href } };
+    const beforeItems = Array.from(document.querySelectorAll(itemSelector));
+    const beforeCount = beforeItems.length;
+    const beforeFirst = (beforeItems[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const el = document.querySelector(nextSelector) as HTMLElement | null;
+    if (!el) return { ok: true, value: { changed: false, url: location.href } };
+    el.click();
+    const changed = await waitForChange(itemSelector, beforeCount, beforeFirst, timeoutMs);
+    return { ok: true, value: { changed, blocked: detectBlockedReason(), url: location.href } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function scrollNext(itemSelector: string, timeoutMs: number): Promise<ContentNextResponse> {
+  try {
+    const blocked = detectBlockedReason();
+    if (blocked) return { ok: true, value: { changed: false, blocked, url: location.href } };
+    const beforeItems = Array.from(document.querySelectorAll(itemSelector));
+    const beforeCount = beforeItems.length;
+    const beforeFirst = (beforeItems[0]?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' as ScrollBehavior });
+    const changed = await waitForChange(itemSelector, beforeCount, beforeFirst, timeoutMs);
+    return { ok: true, value: { changed, blocked: detectBlockedReason(), url: location.href } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 export default defineContentScript({
@@ -158,6 +218,28 @@ export default defineContentScript({
           const msg = error instanceof Error ? error.message : String(error);
           return Promise.resolve({ ok: false, error: msg });
         }
+      }
+      if (message?.type === 'CONTENT_EXTRACT_PAGE') {
+        try {
+          const blocked = detectBlockedReason();
+          const { rows } = extractRows(document, message.itemSelector, message.fields);
+          const response: ContentExtractPageResponse = {
+            ok: true,
+            value: {
+              blocked,
+              extraction: { url: location.href, title: document.title || location.href, rows }
+            }
+          };
+          return Promise.resolve(response);
+        } catch (error) {
+          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies ContentExtractPageResponse);
+        }
+      }
+      if (message?.type === 'CONTENT_CLICK_NEXT') {
+        return clickNext(message.nextSelector, message.itemSelector, message.timeoutMs);
+      }
+      if (message?.type === 'CONTENT_SCROLL_NEXT') {
+        return scrollNext(message.itemSelector, message.timeoutMs);
       }
       return;
     });

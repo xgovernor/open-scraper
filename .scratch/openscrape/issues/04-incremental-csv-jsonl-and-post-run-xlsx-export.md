@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 - URL-range crawler with IndexedDB checkpoint/resume (golden path)
 
-**Status:** ready-for-agent
+**Status:** implemented (CSV/JSONL + Excel .xls fallback; strict XLSX optional)
 
 - [ ] CSV and JSONL are produced incrementally during crawl for saved deduped rows.
 - [ ] User can download CSV/JSONL for a session from the dashboard.

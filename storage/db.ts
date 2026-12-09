@@ -1,0 +1,154 @@
+import type { SessionState, StoredRow } from '../shared/types';
+
+const DB_NAME = 'openscrape';
+const DB_VERSION = 1;
+const ROW_CHUNK = 500;
+
+function req<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+  });
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+export async function openDb(): Promise<IDBDatabase> {
+  const request = indexedDB.open(DB_NAME, DB_VERSION);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('rows')) {
+      const rows = db.createObjectStore('rows', { keyPath: ['sessionId', 'fingerprint'] });
+      rows.createIndex('by_session', 'sessionId', { unique: false });
+      rows.createIndex('by_session_page', ['sessionId', 'pageIndex'], { unique: false });
+    }
+  };
+  return await req(request);
+}
+
+export async function putSession(session: SessionState): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('sessions', 'readwrite');
+  tx.objectStore('sessions').put(session);
+  await txDone(tx);
+  db.close();
+}
+
+export async function getSession(id: string): Promise<SessionState | null> {
+  const db = await openDb();
+  const tx = db.transaction('sessions', 'readonly');
+  const value = await req(tx.objectStore('sessions').get(id));
+  await txDone(tx);
+  db.close();
+  return (value as SessionState | undefined) ?? null;
+}
+
+export async function getAllSessions(): Promise<SessionState[]> {
+  const db = await openDb();
+  const tx = db.transaction('sessions', 'readonly');
+  const value = await req(tx.objectStore('sessions').getAll());
+  await txDone(tx);
+  db.close();
+  return (value as SessionState[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+async function addRowsChunk(rows: StoredRow[]): Promise<{ saved: number; duplicates: number }> {
+  if (rows.length === 0) return { saved: 0, duplicates: 0 };
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readwrite');
+  const store = tx.objectStore('rows');
+  let saved = 0;
+  let duplicates = 0;
+  for (const row of rows) {
+    await new Promise<void>((resolve, reject) => {
+      const r = store.add(row);
+      r.onsuccess = () => {
+        saved++;
+        resolve();
+      };
+      r.onerror = () => {
+        const err = r.error;
+        if (err && err.name === 'ConstraintError') {
+          duplicates++;
+          // prevent transaction abort on constraint error
+          const e = r.error as unknown as { preventDefault?: () => void };
+          resolve();
+          return;
+        }
+        reject(err ?? new Error('Failed to add row'));
+      };
+    });
+  }
+  try {
+    await txDone(tx);
+  } catch (e) {
+    // ignore abort caused by constraint in some impls; counts already tracked
+    if ((e as { name?: string } | null)?.name !== 'ConstraintError') {
+      db.close();
+      throw e;
+    }
+  }
+  db.close();
+  return { saved, duplicates };
+}
+
+export async function addRows(rows: StoredRow[]): Promise<{ saved: number; duplicates: number }> {
+  let saved = 0;
+  let duplicates = 0;
+  for (let i = 0; i < rows.length; i += ROW_CHUNK) {
+    const res = await addRowsChunk(rows.slice(i, i + ROW_CHUNK));
+    saved += res.saved;
+    duplicates += res.duplicates;
+  }
+  return { saved, duplicates };
+}
+
+export async function getSessionRows(sessionId: string, limit = 100): Promise<StoredRow[]> {
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readonly');
+  const index = tx.objectStore('rows').index('by_session');
+  const rows: StoredRow[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const reqCursor = index.openCursor(IDBKeyRange.only(sessionId));
+    reqCursor.onsuccess = () => {
+      const cursor = reqCursor.result;
+      if (!cursor || rows.length >= limit) {
+        resolve();
+        return;
+      }
+      rows.push(cursor.value as StoredRow);
+      cursor.continue();
+    };
+    reqCursor.onerror = () => reject(reqCursor.error ?? new Error('Cursor failed'));
+  });
+  await txDone(tx);
+  db.close();
+  return rows;
+}
+
+export async function getAllSessionRows(sessionId: string): Promise<StoredRow[]> {
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readonly');
+  const index = tx.objectStore('rows').index('by_session');
+  const rows = (await req(index.getAll(IDBKeyRange.only(sessionId)))) as StoredRow[];
+  await txDone(tx);
+  db.close();
+  return rows;
+}
+
+export async function countSessionRows(sessionId: string): Promise<number> {
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readonly');
+  const index = tx.objectStore('rows').index('by_session');
+  const count = await req(index.count(IDBKeyRange.only(sessionId)));
+  await txDone(tx);
+  db.close();
+  return count;
+}

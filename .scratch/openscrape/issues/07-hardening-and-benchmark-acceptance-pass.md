@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 - Next-button pagination mode, 06 - Infinite-scroll pagination mode
 
-**Status:** ready-for-agent
+**Status:** partially implemented (code hardening added; benchmark run pending)
 
 - [ ] Crawler detects likely block/captcha/login-wall states conservatively and stops with checkpoint + clear error/status.
 - [ ] Retries/backoff/watchdog prevent silent hangs and avoid manual 2–3 page restart loops.

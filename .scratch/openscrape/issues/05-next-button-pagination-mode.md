@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 - Incremental CSV/JSONL export + post-run XLSX export
 
-**Status:** ready-for-agent
+**Status:** implemented (needs live-site validation)
 
 - [ ] User can choose Next-button mode and select a Next control on the page.
 - [ ] Crawler clicks Next and waits for row/content change with timeout (not fixed sleep only).

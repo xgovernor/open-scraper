@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 - Incremental CSV/JSONL export + post-run XLSX export
 
-**Status:** ready-for-agent
+**Status:** implemented (needs live-site validation)
 
 - [ ] User can choose Infinite-scroll mode and run a sequential scroll-capture crawl.
 - [ ] Crawler detects appended rows via DOM changes/row-count growth and captures only new rows.

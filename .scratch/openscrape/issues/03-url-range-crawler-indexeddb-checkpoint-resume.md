@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 - Visual picker + repeating-item extraction preview
 
-**Status:** ready-for-agent
+**Status:** implemented (needs live benchmark validation)
 
 - [ ] User can configure URL template/range mode and start a sequential crawl.
 - [ ] Crawler extracts selected fields per page, normalizes values, and dedupes by auto fingerprint plus optional user-selected key.

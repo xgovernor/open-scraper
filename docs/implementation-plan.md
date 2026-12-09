@@ -73,6 +73,21 @@ Based on the confirmed spec in [`product-spec.md`](./product-spec.md).
 - Logs (local) and session diagnostics.
 - Minimal permissions audit.
 
+## Status (2026-12-09)
+
+Implemented in code:
+- WXT scaffold + dashboard/content/background + typed protocol
+- Visual picker + field editor + draft save
+- URL-range / next-button / infinite-scroll crawl modes
+- IndexedDB sessions/rows/checkpoints (batch dedupe + resume)
+- Incremental CSV/JSONL export (OPFS) + Excel-compatible `.xls` export
+- Basic block/captcha/login-wall detection + retry/backoff
+
+Still needs real-browser validation:
+- Run full benchmark (`/hospital/page/{1..2402}/`) and record results in `docs/benchmark-hospital-run.md`.
+- Tune selector heuristics on live pages if needed.
+- Consider bundling true XLSX library if strict `.xlsx` is required (current export is Excel-compatible `.xls`).
+
 ## Suggested file layout
 
 ```text
