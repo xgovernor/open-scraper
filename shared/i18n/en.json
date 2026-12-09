@@ -89,7 +89,8 @@
     "tabClosedPaused": "Target tab closed",
     "themeDarkAria": "Switch to dark theme",
     "themeLightAria": "Switch to light theme",
-    "advancedOptionsTitle": "Advanced run options"
+    "advancedOptionsTitle": "Advanced run options",
+    "resumeAfterCheck": "Resume after check"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -259,7 +260,9 @@
     "resumeOnCurrentTab": "Resume on current tab",
     "reopeningTab": "Reopening target tab...",
     "couldNotReopen": "Could not reopen target tab: {error}",
-    "resumedOnCurrentTab": "Resumed on current tab."
+    "resumedOnCurrentTab": "Resumed on current tab.",
+    "blockedPaused": "Paused: {{reason}}. Solve the check in the page, then click Resume.",
+    "resumingAfterBlock": "Resuming after check..."
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

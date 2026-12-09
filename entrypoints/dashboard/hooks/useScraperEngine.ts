@@ -54,6 +54,7 @@ import {
   type ExportFormatOptions
 } from '../../../storage/export';
 import { appendTextFile, clearFile, readTextFile } from '../../../storage/opfs-export';
+import notificationSoundUrl from '../../../assets/universfield-new-notification-050-494248.mp3';
 
 export type UiCrawlMode = CrawlMode | 'single-page';
 
@@ -113,6 +114,7 @@ function buildSession(config: SessionConfig): SessionState {
 }
 
 const TAB_CLOSED_MARKER = '__TAB_CLOSED__';
+const BLOCKED_MARKER_PREFIX = '__BLOCKED__:';
 
 const BLOCK_REASON_CODES = new Set(['captcha', 'access_denied', 'rate_limit', 'bot_verification', 'login_wall']);
 
@@ -166,7 +168,7 @@ export function useScraperEngine() {
     render: (tr) => tr('messages.inspectingPage')
   }));
   const [draftStatusSpec, setDraftStatusSpec] = useState<LabelSpec>(() => ({ render: () => '' }));
-  const [recovery, setRecovery] = useState<{ reason: 'tab-closed'; resumeUrl: string } | null>(null);
+  const [recovery, setRecovery] = useState<{ reason: 'tab-closed' | 'blocked'; resumeUrl: string; message?: string } | null>(null);
 
   const setRunMessage = useCallback((value: string | ((tr: TFunction) => string)) => {
     setRunMessageSpec({
@@ -462,7 +464,10 @@ export function useScraperEngine() {
     if (session.status !== 'paused') return;
     const matches = Boolean(preview && sessionMatchesCurrent(session, preview));
     const wasTabClosed = session.lastError === TAB_CLOSED_MARKER;
-    if (!matches && !wasTabClosed) return;
+    const blockedReason = session.lastError?.startsWith(BLOCKED_MARKER_PREFIX)
+      ? session.lastError.slice(BLOCKED_MARKER_PREFIX.length)
+      : null;
+    if (!matches && !wasTabClosed && !blockedReason) return;
 
     const cloned: SessionState = { ...session, totals: { ...session.totals } };
     activeSessionRef.current = cloned;
@@ -491,6 +496,11 @@ export function useScraperEngine() {
       const resumeUrl = session.currentUrl || session.config.startUrl;
       setRecovery({ reason: 'tab-closed', resumeUrl });
       setRunMessage((tr) => tr('messages.tabClosedReopenPrompt'));
+    } else if (blockedReason) {
+      const resumeUrl = session.currentUrl || session.config.startUrl;
+      const friendly = formatBlockedReason(i18nInstance.t, blockedReason);
+      setRecovery({ reason: 'blocked', resumeUrl, message: i18nInstance.t('messages.blockedPaused', { reason: friendly }) });
+      setRunMessage((tr) => tr('messages.blockedPaused', { reason: formatBlockedReason(tr, blockedReason) }));
     } else {
       setRunMessage((tr) =>
         tr('messages.pausedRunFound', { rows: tr('units.row', { count: session.totals.rowsSaved }) })
@@ -846,6 +856,28 @@ export function useScraperEngine() {
     if (jsonl == null) await clearFile(jsonlName(session));
   };
 
+  const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastNotificationAtRef = useRef(0);
+  const playNotification = useCallback(() => {
+    try {
+      const now = Date.now();
+      if (now - lastNotificationAtRef.current < 800) return;
+      lastNotificationAtRef.current = now;
+      if (!notificationAudioRef.current) {
+        notificationAudioRef.current = new Audio(notificationSoundUrl);
+        notificationAudioRef.current.preload = 'auto';
+        notificationAudioRef.current.volume = 0.7;
+      }
+      const audio = notificationAudioRef.current;
+      audio.currentTime = 0;
+      void audio.play().catch(() => {
+        // Autoplay can be blocked if the dashboard hasn't had user interaction yet.
+      });
+    } catch {
+      // ignore audio errors
+    }
+  }, []);
+
 
 
   const markPausedForTabClosed = useCallback(async (session: SessionState, error?: unknown) => {
@@ -861,8 +893,44 @@ export function useScraperEngine() {
     setRecovery({ reason: 'tab-closed', resumeUrl });
     setRunMessage((tr) => tr('messages.tabClosedReopenPrompt'));
     setConn('error', (tr) => tr('connection.error'));
+    playNotification();
     if (reason) console.warn('[openscrape] target tab closed:', reason);
-  }, [ensurePreviewFromSession, setConn, setRunMessage]);
+  }, [ensurePreviewFromSession, playNotification, setConn, setRunMessage]);
+
+  const markPausedForBlock = useCallback(async (
+    session: SessionState,
+    blockedReason: string,
+    pageUrl: string,
+    runTabId: number,
+    useSandbox: boolean
+  ) => {
+    session.status = 'paused';
+    session.lastError = `${BLOCKED_MARKER_PREFIX}${blockedReason}`;
+    session.currentUrl = pageUrl || session.currentUrl || session.config.startUrl;
+    session.updatedAt = nowIso();
+    activeSessionRef.current = { ...session, totals: { ...session.totals } };
+    await putSession(activeSessionRef.current);
+    setActiveSession(activeSessionRef.current);
+    ensurePreviewFromSession(session);
+    const friendly = formatBlockedReason(i18nInstance.t, blockedReason);
+    const message = i18nInstance.t('messages.blockedPaused', { reason: friendly });
+    setRecovery({ reason: 'blocked', resumeUrl: session.currentUrl || session.config.startUrl, message });
+    setRunMessage((tr) => tr('messages.blockedPaused', { reason: formatBlockedReason(tr, blockedReason) }));
+    setConn('error', (tr) => tr('connection.error'));
+    playNotification();
+    if (!useSandbox) {
+      void browser.runtime.sendMessage({ type: 'DASHBOARD_PING_TAB', tabId: runTabId }).catch(() => {});
+      try {
+        await browser.tabs.update(runTabId, { active: true });
+        const tab = await browser.tabs.get(runTabId);
+        if (typeof tab.windowId === 'number') {
+          await browser.windows.update(tab.windowId, { focused: true });
+        }
+      } catch {
+        // ignore focus errors
+      }
+    }
+  }, [ensurePreviewFromSession, playNotification, setConn, setRunMessage]);
 
   const appendRowsToExports = async (session: SessionState, rows: StoredRow[]) => {
     if (rows.length === 0) return;
@@ -1004,6 +1072,7 @@ export function useScraperEngine() {
     session.lastError = i18nInstance.t(paused ? 'messages.pausedByUser' : 'messages.stoppedByUser');
     await persistSession(session);
     setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
+    playNotification();
   };
 
   const extractWithRetry = async (
@@ -1078,13 +1147,8 @@ export function useScraperEngine() {
           if (!extractionRes.ok) throw new Error(extractionRes.error);
           if (extensionSettingsRef.current.stopOnBlock && extractionRes.value.blocked) {
             const rawBlocked = extractionRes.value.blocked;
-            session.status = 'error';
-            session.lastError = i18nInstance.t('messages.blockedWithUrl', {
-              reason: formatBlockedReason(i18nInstance.t, rawBlocked),
-              url
-            });
-            await checkpoint(session, i, url);
-            setRunMessage((tr) => tr('messages.blockedWithUrl', { reason: formatBlockedReason(tr, rawBlocked), url }));
+            await checkpoint(session, i, extractionRes.value.extraction.url || url);
+            await markPausedForBlock(session, rawBlocked, extractionRes.value.extraction.url || url, tabId, isSandbox);
             return;
           }
           await processExtraction(session, i + 1, extractionRes.value.extraction.url, extractionRes.value.extraction.rows);
@@ -1144,12 +1208,8 @@ export function useScraperEngine() {
       const extracted = await extractWithRetry(session, tabId);
       if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
         const rawBlocked = extracted.blocked;
-        session.status = 'error';
-        session.lastError = i18nInstance.t('messages.blocked', {
-          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
-        });
         await checkpoint(session, pageIndex, extracted.extraction.url);
-        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
+        await markPausedForBlock(session, rawBlocked, extracted.extraction.url, tabId, isSandbox);
         return;
       }
       if (!isSandbox) {
@@ -1203,12 +1263,7 @@ export function useScraperEngine() {
       }
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         const rawBlocked = nextRes.value.blocked;
-        session.status = 'error';
-        session.lastError = i18nInstance.t('messages.blocked', {
-          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
-        });
-        await persistSession(session);
-        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
+        await markPausedForBlock(session, rawBlocked, nextRes.value.url || session.currentUrl || session.config.startUrl, tabId, isSandbox);
         return;
       }
       if (!nextRes.value.changed) {
@@ -1233,7 +1288,7 @@ export function useScraperEngine() {
     setRunMessage((tr) => tr('messages.reachedMaxPages'));
   };
 
-  const runInfiniteScroll = async (session: SessionState, tabId: number) => {
+  const runInfiniteScroll = async (session: SessionState, tabId: number, isSandbox = false) => {
     let pageIndex = session.currentPageIndex || 0;
     let stagnantRounds = 0;
     while (session.totals.pagesVisited < session.config.config.maxPages) {
@@ -1247,12 +1302,8 @@ export function useScraperEngine() {
       const extracted = await extractWithRetry(session, tabId);
       if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
         const rawBlocked = extracted.blocked;
-        session.status = 'error';
-        session.lastError = i18nInstance.t('messages.blocked', {
-          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
-        });
         await checkpoint(session, pageIndex, extracted.extraction.url);
-        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
+        await markPausedForBlock(session, rawBlocked, extracted.extraction.url, tabId, isSandbox);
         return;
       }
       const before = session.totals.rowsSaved;
@@ -1283,12 +1334,7 @@ export function useScraperEngine() {
       }
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         const rawBlocked = nextRes.value.blocked;
-        session.status = 'error';
-        session.lastError = i18nInstance.t('messages.blocked', {
-          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
-        });
-        await persistSession(session);
-        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
+        await markPausedForBlock(session, rawBlocked, nextRes.value.url || session.currentUrl || session.config.startUrl, tabId, isSandbox);
         return;
       }
       if (!nextRes.value.changed) stagnantRounds++;
@@ -1376,10 +1422,11 @@ export function useScraperEngine() {
 
     let session = activeSessionRef.current;
     const tabClosedPaused = session?.lastError === TAB_CLOSED_MARKER;
+    const blockedPaused = Boolean(session?.lastError?.startsWith(BLOCKED_MARKER_PREFIX));
     const canResume =
       !!session &&
       session.status === 'paused' &&
-      (opts?.forceResume || tabClosedPaused || sessionMatchesCurrent(session, currentPreviewRef.current));
+      (opts?.forceResume || tabClosedPaused || blockedPaused || sessionMatchesCurrent(session, currentPreviewRef.current));
     if (canResume && session) {
       if (draftFieldsRef.current.length > 0) {
         session.config.fields = draftFieldsRef.current.map((f) => ({ ...f }));
@@ -1463,7 +1510,7 @@ export function useScraperEngine() {
       try {
         if (session.config.mode === 'url-range') await runUrlRange(session, runTabId, initialRunUrl, useSandbox);
         else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
-        else await runInfiniteScroll(session, runTabId);
+        else await runInfiniteScroll(session, runTabId, useSandbox);
       } catch (error) {
         if (tabLostRef.current || isTabGoneError(error)) {
           tabLostRef.current = true;
@@ -1475,6 +1522,7 @@ export function useScraperEngine() {
           await persistSession(session);
           setRunMessage((tr) => tr('messages.runFailed', { error: msg }));
           setConn('error', (tr) => tr('connection.error'));
+          playNotification();
         }
       } finally {
         if (elapsedTimerRef.current) {
@@ -1488,8 +1536,13 @@ export function useScraperEngine() {
         runTabIdRef.current = null;
         runLoopRef.current = null;
         setIsRunning(false);
-        if (session.status === 'paused' && tabLostRef.current) {
-          // recovery UI already set
+        if (session.status === 'paused' && (tabLostRef.current || session.lastError === TAB_CLOSED_MARKER || session.lastError?.startsWith(BLOCKED_MARKER_PREFIX))) {
+          // recovery UI / notification already handled
+        } else if (session.status === 'done') {
+          playNotification();
+          setConn('connected', (tr) => tr('connection.ready'));
+        } else if (session.status === 'stopped') {
+          setConn('connected', (tr) => tr('connection.ready'));
         } else if (session.status !== 'error') {
           setConn('connected', (tr) => tr('connection.ready'));
         }
@@ -1524,6 +1577,19 @@ export function useScraperEngine() {
   const reopenAndResume = useCallback(async () => {
     const session = activeSessionRef.current;
     if (!session || session.status !== 'paused' || isRunning) return;
+    if (recovery?.reason === 'blocked') {
+      await refreshActiveTab();
+      const tab = activeTabRef.current;
+      if (!tab) {
+        setRunMessage((tr) => tr('messages.openHttpTabFirst'));
+        return;
+      }
+      setRecovery(null);
+      setRunMessage((tr) => tr('messages.resumingAfterBlock'));
+      await startOrResumeRun({ tabId: tab.id, initialUrl: tab.url, forceResume: true });
+      return;
+    }
+
     const resumeUrl = recovery?.resumeUrl || session.currentUrl || session.config.startUrl;
     const useSandbox = extensionSettingsRef.current.sandboxIncognito;
     setRunMessage((tr) => tr('messages.reopeningTab'));
@@ -1541,7 +1607,7 @@ export function useScraperEngine() {
     updateTab(reopened);
     setConn('connected', (tr) => tr('connection.ready'));
     await startOrResumeRun({ tabId: reopened.id, initialUrl: reopened.url, forceResume: true });
-  }, [isRunning, recovery?.resumeUrl, startOrResumeRun, updateTab, setConn, setRunMessage]);
+  }, [isRunning, recovery?.reason, recovery?.resumeUrl, refreshActiveTab, startOrResumeRun, updateTab, setConn, setRunMessage]);
 
   const resumeOnCurrentTab = useCallback(async () => {
     const session = activeSessionRef.current;

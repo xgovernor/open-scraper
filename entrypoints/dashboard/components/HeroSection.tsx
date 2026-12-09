@@ -18,7 +18,7 @@ interface HeroSectionProps {
   isPaused: boolean;
   elapsedSeconds: number;
   runMessage: string;
-  recovery: { reason: 'tab-closed'; resumeUrl: string } | null;
+  recovery: { reason: 'tab-closed' | 'blocked'; resumeUrl: string; message?: string } | null;
   advancedOpen: boolean;
   onToggleAdvanced: () => void;
   onStartOrResume: () => void;
@@ -187,7 +187,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           {recovery && (
             <div className="hero-recovery-actions" role="alert">
               <button type="button" className="btn btn-sm btn-primary" disabled={isRunning} onClick={onReopenAndResume}>
-                {t('hero.reopenAndResume')}
+                {recovery.reason === 'blocked' ? t('hero.resumeAfterCheck') : t('hero.reopenAndResume')}
               </button>
             </div>
           )}

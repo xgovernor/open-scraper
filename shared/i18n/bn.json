@@ -89,7 +89,8 @@
     "tabClosedPaused": "টার্গেট ট্যাব বন্ধ",
     "themeDarkAria": "ডার্ক থিম চালু করুন",
     "themeLightAria": "লাইট থিম চালু করুন",
-    "advancedOptionsTitle": "উন্নত রান অপশন"
+    "advancedOptionsTitle": "উন্নত রান অপশন",
+    "resumeAfterCheck": "চেকের পরে চালু করুন"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -259,7 +260,9 @@
     "resumeOnCurrentTab": "বর্তমান ট্যাবে চালু করুন",
     "reopeningTab": "টার্গেট ট্যাব আবার খোলা হচ্ছে...",
     "couldNotReopen": "টার্গেট ট্যাব আবার খোলা যায়নি: {error}",
-    "resumedOnCurrentTab": "বর্তমান ট্যাবে পুনরায় চালু হয়েছে।"
+    "resumedOnCurrentTab": "বর্তমান ট্যাবে পুনরায় চালু হয়েছে।",
+    "blockedPaused": "বিরতি: {{reason}}। পেজে চেকটি সমাধান করুন, তারপর Resume ক্লিক করুন।",
+    "resumingAfterBlock": "চেকের পরে আবার চালু হচ্ছে..."
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",
