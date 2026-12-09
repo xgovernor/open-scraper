@@ -13,21 +13,23 @@
   --warn-soft: #fff5df;
   --err: #a13232;
   --err-soft: #fdecec;
-  --radius: 10px;
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
   color: var(--ink);
   background: var(--bg);
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; }
+html, body, #root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
 
 .app-shell {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 14px 16px 18px;
-  display: grid;
-  gap: 12px;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Flat Hero Section */
@@ -35,10 +37,11 @@ body { margin: 0; }
   background: transparent;
   border: none;
   border-radius: 0;
-  padding: 2px 0 6px;
+  padding: 12px 16px 10px;
   box-shadow: none;
   display: grid;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .hero-top {
@@ -72,7 +75,7 @@ body { margin: 0; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 560px;
+  max-width: 720px;
 }
 
 .hero-top-actions {
@@ -146,7 +149,7 @@ body { margin: 0; }
   color: var(--muted);
   font-size: 12px;
   text-align: right;
-  max-width: 460px;
+  max-width: 520px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -239,7 +242,7 @@ body { margin: 0; }
 /* Advanced Options Drawer */
 .advanced-drawer {
   border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: 10px;
   display: grid;
   gap: 10px;
 }
@@ -293,6 +296,35 @@ body { margin: 0; }
   gap: 8px;
 }
 
+.fields-table-wrap {
+  overflow: auto;
+  max-height: 210px;
+  border: 1px solid var(--grid-line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.fields-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.fields-table th,
+.fields-table td {
+  border: 1px solid var(--grid-line);
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.fields-table th {
+  background: #eef3ef;
+  font-size: 12px;
+  color: #243129;
+  position: sticky;
+  top: 0;
+}
+
 .row-actions {
   display: flex;
   align-items: center;
@@ -303,14 +335,20 @@ body { margin: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 
-/* Excel Sheet Section */
-.sheet-card {
+/* Full-width bottom-attached AG Grid Section */
+.sheet-section {
+  width: 100%;
+  height: 55vh;
+  min-height: 220px;
+  flex: none;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  overflow: hidden;
-  display: grid;
+}
+
+.sheet-section.is-resizing {
+  user-select: none;
 }
 
 .sheet-toolbar {
@@ -319,9 +357,10 @@ body { margin: 0; }
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 12px;
+  padding: 8px 16px;
   background: #f8faf8;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
 .toolbar-left, .toolbar-right {
@@ -351,84 +390,44 @@ body { margin: 0; }
   color: var(--ink);
 }
 
-/* Excel-styled Table */
-.excel-wrap {
-  overflow: auto;
-  max-height: calc(100vh - 250px);
-  min-height: 260px;
-  background: #fff;
-}
-
-.excel-wrap-sm {
-  max-height: 210px;
-  min-height: 0;
-  border: 1px solid var(--grid-line);
-  border-radius: 6px;
-}
-
-.excel-table {
+.ag-grid-full-wrap {
+  position: relative;
   width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-  table-layout: auto;
+  flex: 1 1 0%;
+  min-height: 160px;
 }
 
-.excel-table th,
-.excel-table td {
-  border: 1px solid var(--grid-line);
-  padding: 0;
-  text-align: left;
-  vertical-align: middle;
+.ag-grid-inner {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-.excel-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #eef3ef;
-  color: #243129;
-  font-weight: 600;
-  height: 32px;
-  border-top: none;
+/* Custom AG Grid Editable Column Header & Row Numbers */
+.ag-header-cell.ag-row-num-header .ag-header-cell-label {
+  justify-content: center;
 }
 
-.excel-table tbody td {
-  padding: 5px 8px;
-  max-width: 280px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: #fff;
-}
-
-.excel-table tbody tr:hover td {
-  background: #f3f9f5;
-}
-
-.excel-row-num-th,
-.excel-row-num {
-  width: 40px;
-  min-width: 40px;
-  max-width: 40px;
-  text-align: center !important;
+.ag-row-num-cell {
   background: #f3f6f4 !important;
   color: var(--muted);
+  text-align: center;
   font-size: 11px;
   user-select: none;
-  padding: 4px 6px !important;
 }
 
-.excel-th-cell {
+.ag-editable-header {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 4px;
-  min-width: 110px;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
 }
 
-.excel-th-input {
+.ag-header-name-input {
   width: 100%;
-  min-width: 72px;
+  min-width: 50px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink);
@@ -440,15 +439,33 @@ body { margin: 0; }
   outline: none;
 }
 
-.excel-th-input:hover {
-  background: rgba(255, 255, 255, 0.7);
+.ag-header-name-input:hover {
+  background: rgba(255, 255, 255, 0.75);
   border-color: #c1cec5;
 }
 
-.excel-th-input:focus {
+.ag-header-name-input:focus {
   background: #fff;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(31, 122, 77, 0.14);
+}
+
+.ag-header-sort-btn {
+  border: none;
+  background: transparent;
+  color: #6c7a71;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ag-header-sort-btn:hover,
+.ag-header-sort-btn.active {
+  background: #e3ece6;
+  color: var(--accent);
 }
 
 .col-remove-btn {
@@ -468,16 +485,80 @@ body { margin: 0; }
   color: var(--err);
 }
 
-.fields-table th,
-.fields-table td {
-  padding: 4px 6px;
+/* Trailing Add-Column style button inside AG Grid */
+.ag-header-cell.ag-add-col-header {
+  padding-inline: 0 !important;
+}
+
+.ag-header-cell.ag-add-col-header .ag-header-cell-comp-wrapper {
+  width: 100%;
+  height: 100%;
+}
+
+.ag-add-col-btn {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, color 0.12s;
+}
+
+.ag-add-col-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ag-add-col-cell {
+  background: #fafcfa !important;
+}
+
+/* Top vertical resize handle */
+.sheet-resize-handle {
+  height: 10px;
+  width: 100%;
+  background: #f3f6f4;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  touch-action: none;
+  transition: background 0.12s;
+}
+
+.sheet-resize-handle:hover,
+.sheet-section.is-resizing .sheet-resize-handle {
+  background: #e5efe9;
+}
+
+.sheet-resize-grip {
+  width: 40px;
+  height: 3px;
+  border-radius: 999px;
+  background: #b7c6bc;
+}
+
+.sheet-resize-handle:hover .sheet-resize-grip,
+.sheet-section.is-resizing .sheet-resize-grip {
+  background: var(--accent);
 }
 
 .excel-empty {
-  padding: 42px 20px;
+  padding: 48px 20px;
   text-align: center;
   color: var(--muted);
   font-size: 13px;
+  flex: 1;
 }
 
 @media (max-width: 820px) {

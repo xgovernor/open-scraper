@@ -16,9 +16,19 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@wxt-dev/module-react": "^1.2.2",
     "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4",
     "wxt": "^0.20.6"
+  },
+  "dependencies": {
+    "ag-grid-community": "^36.3.0",
+    "ag-grid-react": "^36.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
