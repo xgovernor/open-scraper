@@ -3,9 +3,12 @@ import type {
   BackgroundToContentMessage,
   ContentPickerResultMessage,
   DashboardAutoInspectResponse,
+  DashboardCheckIncognitoResponse,
+  DashboardCloseTabResponse,
   DashboardExtractPageResponse,
   DashboardGetActiveTabResponse,
   DashboardGetDraftResponse,
+  DashboardGetSettingsResponse,
   DashboardHighlightResponse,
   DashboardNavigateTabResponse,
   DashboardNextResponse,
@@ -14,14 +17,16 @@ import type {
   DashboardPingTabResponse,
   DashboardPreviewSelectionResponse,
   DashboardSaveDraftResponse,
+  DashboardSaveSettingsResponse,
   DashboardStartPickerResponse,
   DashboardToBackgroundMessage,
   Result
 } from '../shared/protocol';
-import type { ContainerDna, ElementDna, SessionDraft, TargetTab } from '../shared/types';
+import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type SessionDraft, type TargetTab } from '../shared/types';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const DRAFT_KEY = 'local:sessionDraft';
+const SETTINGS_KEY = 'local:extensionSettings';
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -36,9 +41,15 @@ function isSupportedPageUrl(url: string | undefined): url is string {
   return url.startsWith('http://') || url.startsWith('https://');
 }
 
-function tabToTarget(tab: { id?: number; url?: string; title?: string }): TargetTab | null {
+function tabToTarget(tab: { id?: number; url?: string; title?: string; incognito?: boolean; windowId?: number }): TargetTab | null {
   if (typeof tab.id !== 'number' || !tab.url) return null;
-  return { id: tab.id, url: tab.url, title: tab.title || tab.url };
+  return {
+    id: tab.id,
+    url: tab.url,
+    title: tab.title || tab.url,
+    incognito: tab.incognito,
+    windowId: tab.windowId
+  };
 }
 
 async function sendToTab<T = unknown>(tabId: number, message: BackgroundToContentMessage): Promise<T> {
@@ -93,10 +104,10 @@ async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<voi
 async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
   try {
     const response = await sendToTab(tabId, { type: 'CONTENT_PING' });
-    if (!isContentPong(response)) return { ok: false, error: 'Unexpected response from content script' };
+    if (!isContentPong(response)) return { ok: false, error: 'Unexpected response from page script' };
     return { ok: true, value: { result: { pageUrl: response.pageUrl, pageTitle: response.pageTitle } } };
   } catch (error) {
-    return { ok: false, error: `Could not reach content script: ${toErrorMessage(error)}` };
+    return { ok: false, error: `Could not connect to page: ${toErrorMessage(error)}` };
   }
 }
 
@@ -160,7 +171,7 @@ async function runPicker<T>(
     void sendToTab(tabId, contentMessage)
       .then(() => focusTab(tabId))
       .catch((error) => {
-        finish({ ok: false, error: `Could not start picker: ${toErrorMessage(error)}` });
+        finish({ ok: false, error: `Could not start element picker: ${toErrorMessage(error)}` });
       });
   });
 }
@@ -170,7 +181,7 @@ async function startItemPicker(tabId: number): Promise<DashboardStartPickerRespo
     tabId,
     'item',
     { type: 'CONTENT_START_PICKER' },
-    'Picker timed out. Click an item on the page or press Esc, then try again.',
+    'Selection timed out. Click an item on the page or press Esc, then try again.',
     (msg) => (msg.preview ? { preview: msg.preview } : null)
   );
 }
@@ -180,7 +191,7 @@ async function startNextPicker(tabId: number): Promise<DashboardPickNextResponse
     tabId,
     'next',
     { type: 'CONTENT_PICK_NEXT' },
-    'Next-button picker timed out. Try again or enter a selector in Advanced options.',
+    '"Next" button selection timed out. Try again or enter a selector in Advanced options.',
     (msg) => (msg.nextSelector ? { nextSelector: msg.nextSelector, nextDna: msg.nextDna } : null)
   );
 }
@@ -193,6 +204,16 @@ async function saveDraft(draft: SessionDraft): Promise<DashboardSaveDraftRespons
 async function getDraft(): Promise<DashboardGetDraftResponse> {
   const draft = await storage.getItem<SessionDraft>(DRAFT_KEY);
   return { ok: true, value: { draft: draft ?? null } };
+}
+
+async function getSettings(): Promise<DashboardGetSettingsResponse> {
+  const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
+  return { ok: true, value: { settings: { ...DEFAULT_EXTENSION_SETTINGS, ...(saved ?? {}) } } };
+}
+
+async function saveSettings(settings: ExtensionSettings): Promise<DashboardSaveSettingsResponse> {
+  await storage.setItem(SETTINGS_KEY, { ...DEFAULT_EXTENSION_SETTINGS, ...settings });
+  return { ok: true, value: { saved: true } };
 }
 
 async function openOrFocusDashboard(): Promise<void> {
@@ -330,12 +351,54 @@ async function clickNextInTab(
   }
 }
 
+async function checkIncognitoAccess(): Promise<DashboardCheckIncognitoResponse> {
+  try {
+    const allowed = await browser.extension.isAllowedIncognitoAccess();
+    return { ok: true, value: { allowed } };
+  } catch (error) {
+    return { ok: false, error: toErrorMessage(error) };
+  }
+}
+
+async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
+  const allowed = await browser.extension.isAllowedIncognitoAccess();
+  if (!allowed) {
+    return {
+      ok: false,
+      error: 'Enable "Allow in Incognito" for OpenScrape in chrome://extensions to use incognito mode.'
+    };
+  }
+  const win = await browser.windows.create({
+    url,
+    incognito: true,
+    focused: false
+  });
+  let tab = win?.tabs?.[0];
+  if (!tab && typeof win?.id === 'number') {
+    const tabs = await browser.tabs.query({ windowId: win.id });
+    tab = tabs[0];
+  }
+  if (!tab || typeof tab.id !== 'number') {
+    return { ok: false, error: 'Could not open incognito window.' };
+  }
+  await waitForTabComplete(tab.id);
+  const updated = await browser.tabs.get(tab.id);
+  const target = tabToTarget(updated);
+  if (!target) return { ok: false, error: 'Incognito tab is unavailable.' };
+  return { ok: true, value: { tab: target } };
+}
+
+async function closeTabSafely(tabId: number): Promise<DashboardCloseTabResponse> {
+  await browser.tabs.remove(tabId).catch(() => {});
+  return { ok: true, value: { closed: true } };
+}
+
 async function navigateTab(tabId: number, url: string): Promise<DashboardNavigateTabResponse> {
   await browser.tabs.update(tabId, { url, active: true });
   await waitForTabComplete(tabId);
   const tab = await browser.tabs.get(tabId);
   const target = tabToTarget(tab);
-  if (!target) return { ok: false, error: 'Navigated tab is not available' };
+  if (!target) return { ok: false, error: 'Target tab is unavailable' };
   return { ok: true, value: { tab: target } };
 }
 
@@ -360,15 +423,19 @@ export default defineBackground(() => {
             if (typeof tab.id === 'number') await waitForTabComplete(tab.id);
             const updated = typeof tab.id === 'number' ? await browser.tabs.get(tab.id) : tab;
             const target = tabToTarget(updated);
-            if (!target) return { ok: false, error: 'Browser did not return a tab id' };
+            if (!target) return { ok: false, error: 'Browser did not return a tab ID' };
             return { ok: true, value: { tab: target } };
           } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
       case 'DASHBOARD_NAVIGATE_TAB':
         return navigateTab(message.tabId, message.url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
       case 'DASHBOARD_AUTO_INSPECT':
-        return sendToTab<DashboardAutoInspectResponse>(message.tabId, { type: 'CONTENT_AUTO_INSPECT', maxRows: message.maxRows })
-          .catch((error) => ({ ok: false, error: `Auto-inspect failed: ${toErrorMessage(error)}` } as DashboardAutoInspectResponse));
+        return sendToTab<DashboardAutoInspectResponse>(message.tabId, {
+          type: 'CONTENT_AUTO_INSPECT',
+          maxRows: message.maxRows,
+          highlight: message.highlight,
+          detectNext: message.detectNext
+        }).catch((error) => ({ ok: false, error: `Auto-inspect failed: ${toErrorMessage(error)}` } as DashboardAutoInspectResponse));
       case 'DASHBOARD_HIGHLIGHT_SELECTOR':
         return sendToTab<DashboardHighlightResponse>(message.tabId, { type: 'CONTENT_HIGHLIGHT_SELECTOR', itemSelector: message.itemSelector })
           .catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardHighlightResponse));
@@ -405,6 +472,21 @@ export default defineBackground(() => {
         return saveDraft(message.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
       case 'DASHBOARD_GET_DRAFT':
         return getDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse));
+      case 'DASHBOARD_GET_SETTINGS':
+        return getSettings().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetSettingsResponse));
+      case 'DASHBOARD_SAVE_SETTINGS':
+        return saveSettings(message.settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
+      case 'DASHBOARD_CHECK_INCOGNITO':
+        return checkIncognitoAccess();
+      case 'DASHBOARD_OPEN_SANDBOX_TAB':
+        return openSandboxTab(message.url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardOpenTabResponse));
+      case 'DASHBOARD_CLOSE_TAB':
+        return closeTabSafely(message.tabId);
+      case 'DASHBOARD_OPEN_EXTENSION_SETTINGS':
+        return browser.tabs
+          .create({ url: `chrome://extensions/?id=${browser.runtime.id}` })
+          .then(() => ({ ok: true }))
+          .catch((error) => ({ ok: false, error: toErrorMessage(error) }));
       default:
         return undefined;
     }

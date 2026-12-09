@@ -9,7 +9,7 @@ import {
   type DashboardNextResponse as ContentNextResponse
 } from '../shared/protocol';
 import { autoInspectPage, buildSelectionPreview, extractRows, findItemsWithHealing } from '../core/extract';
-import { captureElementDna, resolveNextButton } from '../core/dna';
+import { captureElementDna, detectNextButton, resolveNextButton } from '../core/dna';
 import { normalizeText } from '../core/normalize';
 import { isElementDisabled, selectorForNextButton } from '../core/selector';
 import type { ContainerDna, ElementDna } from '../shared/types';
@@ -131,7 +131,7 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     clearHighlights();
     stopPicker();
-    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: pickerMode, error: 'Picker cancelled' });
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: pickerMode, error: 'Selection cancelled.' });
   }
 }
 
@@ -177,8 +177,8 @@ function startPicker(mode: 'item' | 'next' = 'item') {
   pickerMode = mode;
   ensureOverlay(
     mode === 'next'
-      ? 'OpenScrape: click the "Next" button/link on the page. Esc to cancel.'
-      : 'OpenScrape picker: hover a row/card, click to select. Esc to cancel.'
+      ? 'OpenScrape: Click the "Next" button or link on the page (Esc to cancel).'
+      : 'OpenScrape: Hover over an item and click to select (Esc to cancel).'
   );
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
@@ -192,31 +192,31 @@ function detectBlockedReason(extractedCount = 0): string | undefined {
   const body = (document.body?.innerText || '').trim().slice(0, 3000).toLowerCase();
 
   if (document.querySelector('#cf-challenge-running, .cf-browser-verification, #challenge-form')) {
-    return 'captcha/block challenge detected';
+    return 'CAPTCHA or anti-bot challenge detected';
   }
   if (/^(just a moment|attention required)/i.test(title) || /\b(cloudflare|captcha)\b/i.test(title)) {
-    return 'captcha/block challenge detected';
+    return 'CAPTCHA or anti-bot challenge detected';
   }
   if (/^(access denied|403 forbidden|forbidden)\b/i.test(title)) {
-    return 'access denied page detected';
+    return 'Access denied (HTTP 403)';
   }
   if (/^(429|too many requests)\b/i.test(title)) {
-    return 'rate limit detected';
+    return 'Rate limit exceeded (HTTP 429)';
   }
   if (body.length < 1500) {
     if (/unusual traffic|verify you are human|are you a robot/.test(body)) {
-      return 'bot verification detected';
+      return 'Bot verification challenge detected';
     }
     if (/access denied|403 forbidden/.test(body)) {
-      return 'access denied page detected';
+      return 'Access denied (HTTP 403)';
     }
     if (/too many requests|rate limit exceeded/.test(body)) {
-      return 'rate limit detected';
+      return 'Rate limit exceeded (HTTP 429)';
     }
   }
   const hasPasswordInput = document.querySelector('input[type="password"]') !== null;
   if (hasPasswordInput && (/\b(sign in|log in|login)\b/i.test(title) || body.length < 1500)) {
-    return 'login wall detected';
+    return 'Login wall detected';
   }
   return undefined;
 }
@@ -345,8 +345,23 @@ export default defineContentScript({
       if (message?.type === 'CONTENT_AUTO_INSPECT') {
         try {
           const candidates = autoInspectPage(document, message.maxRows ?? 50, 8);
-          if (candidates[0]) flashSelector(candidates[0].itemSelector, false);
-          return Promise.resolve({ ok: true, value: { candidates } } satisfies DashboardAutoInspectResponse);
+          if (candidates[0] && message.highlight !== false) {
+            flashSelector(candidates[0].itemSelector, false);
+          }
+          let suggestedNext: { selector: string; dna: ElementDna } | undefined;
+          if (message.detectNext) {
+            const next = detectNextButton(document);
+            if (next) {
+              suggestedNext = {
+                selector: selectorForNextButton(next.element, document),
+                dna: next.dna
+              };
+            }
+          }
+          return Promise.resolve({
+            ok: true,
+            value: { candidates, suggestedNext }
+          } satisfies DashboardAutoInspectResponse);
         } catch (error) {
           return Promise.resolve({
             ok: false,

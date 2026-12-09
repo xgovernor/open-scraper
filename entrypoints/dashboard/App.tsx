@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { DataGridSheet } from './components/DataGridSheet';
 import { HeroSection } from './components/HeroSection';
+import { SettingsDrawer } from './components/SettingsDrawer';
 import { useScraperEngine } from './hooks/useScraperEngine';
 
 export const App: React.FC = () => {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const engine = useScraperEngine();
 
   return (
@@ -25,7 +27,13 @@ export const App: React.FC = () => {
         draftStatus={engine.draftStatus}
         settings={engine.settings}
         advancedOpen={advancedOpen}
+        settingsOpen={settingsOpen}
         onToggleAdvanced={() => setAdvancedOpen((prev) => !prev)}
+        onToggleSettings={() => {
+          void engine.refreshStorageSummary();
+          void engine.refreshIncognitoAccess();
+          setSettingsOpen((prev) => !prev);
+        }}
         onUpdateSettings={engine.updateSettings}
         onStartOrResume={() => void engine.startOrResumeRun()}
         onPause={engine.pauseRun}
@@ -58,6 +66,19 @@ export const App: React.FC = () => {
         onExportXlsx={() => void engine.exportXlsx()}
         onExportJsonl={() => void engine.exportJsonl()}
         onCopyAll={() => void engine.copyAll()}
+      />
+
+      <SettingsDrawer
+        open={settingsOpen}
+        settings={engine.extensionSettings}
+        incognitoAllowed={engine.incognitoAllowed}
+        storageSummary={engine.storageSummary}
+        isRunning={engine.isRunning}
+        onClose={() => setSettingsOpen(false)}
+        onUpdate={engine.updateExtensionSettings}
+        onReset={engine.resetExtensionSettings}
+        onClearHistory={engine.clearHistory}
+        onOpenExtensionSettings={() => void engine.openExtensionSettings()}
       />
     </div>
   );

@@ -1,32 +1,73 @@
-import type { FieldDef, SessionState, StoredRow } from '../shared/types';
+import type { CsvDelimiter, FieldDef, SessionState, StoredRow } from '../shared/types';
 
-export function csvEscape(value: string): string {
+export interface ExportFormatOptions {
+  delimiter?: CsvDelimiter;
+  includeBom?: boolean;
+  includeSourceUrl?: boolean;
+  emptyValue?: string;
+}
+
+export function csvEscape(value: string, delimiter: CsvDelimiter = ','): string {
   const s = String(value ?? '');
-  if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  if (s.includes('"') || s.includes('\n') || s.includes('\r') || s.includes(delimiter)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
   return s;
 }
 
-export function csvHeaderLine(fields: FieldDef[]): string {
-  return ['sourceUrl', ...fields.map((f) => f.name)].map(csvEscape).join(',') + '\n';
+export function csvHeaderLine(fields: FieldDef[], options: ExportFormatOptions = {}): string {
+  const delimiter = options.delimiter ?? ',';
+  const includeSourceUrl = options.includeSourceUrl ?? true;
+  const cols = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
+  const line = cols.map((c) => csvEscape(c, delimiter)).join(delimiter) + '\n';
+  return options.includeBom ? '\uFEFF' + line : line;
 }
 
-export function rowsToCsv(rows: StoredRow[], fields: FieldDef[], includeHeader = true): string {
+export function rowsToCsv(
+  rows: StoredRow[],
+  fields: FieldDef[],
+  includeHeader = true,
+  options: ExportFormatOptions = {}
+): string {
+  const delimiter = options.delimiter ?? ',';
+  const includeSourceUrl = options.includeSourceUrl ?? true;
+  const emptyValue = options.emptyValue ?? '';
   const lines: string[] = [];
-  if (includeHeader) lines.push(['sourceUrl', ...fields.map((f) => f.name)].map(csvEscape).join(','));
-  for (const row of rows) {
-    lines.push([row.sourceUrl, ...fields.map((f) => row.data[f.id] ?? '')].map(csvEscape).join(','));
+  if (includeHeader) {
+    const cols = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
+    lines.push(cols.map((c) => csvEscape(c, delimiter)).join(delimiter));
   }
-  return lines.join('\n') + (lines.length ? '\n' : '');
+  for (const row of rows) {
+    const vals = fields.map((f) => {
+      const v = row.data[f.id];
+      return v === undefined || v === '' ? emptyValue : v;
+    });
+    const full = includeSourceUrl ? [row.sourceUrl, ...vals] : vals;
+    lines.push(full.map((v) => csvEscape(v, delimiter)).join(delimiter));
+  }
+  const body = lines.join('\n') + (lines.length ? '\n' : '');
+  return includeHeader && options.includeBom ? '\uFEFF' + body : body;
 }
 
-export function rowsToJsonl(rows: StoredRow[], fields: FieldDef[]): string {
-  return rows
-    .map((row) => {
-      const obj: Record<string, string> = { sourceUrl: row.sourceUrl };
-      for (const f of fields) obj[f.name] = row.data[f.id] ?? '';
-      return JSON.stringify(obj);
-    })
-    .join('\n') + (rows.length ? '\n' : '');
+export function rowsToJsonl(
+  rows: StoredRow[],
+  fields: FieldDef[],
+  options: Pick<ExportFormatOptions, 'includeSourceUrl' | 'emptyValue'> = {}
+): string {
+  const includeSourceUrl = options.includeSourceUrl ?? true;
+  const emptyValue = options.emptyValue ?? '';
+  return (
+    rows
+      .map((row) => {
+        const obj: Record<string, string> = includeSourceUrl ? { sourceUrl: row.sourceUrl } : {};
+        for (const f of fields) {
+          const v = row.data[f.id];
+          obj[f.name] = v === undefined || v === '' ? emptyValue : v;
+        }
+        return JSON.stringify(obj);
+      })
+      .join('\n') + (rows.length ? '\n' : '')
+  );
 }
 
 export function downloadBlob(filename: string, blob: Blob): void {

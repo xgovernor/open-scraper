@@ -1,35 +1,55 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DashboardAutoInspectResponse,
+  DashboardCheckIncognitoResponse,
   DashboardExtractPageResponse,
   DashboardGetActiveTabResponse,
+  DashboardGetSettingsResponse,
   DashboardNavigateTabResponse,
   DashboardNextResponse,
+  DashboardOpenTabResponse,
   DashboardPickNextResponse,
   DashboardPingTabResponse,
   DashboardPreviewSelectionResponse,
   DashboardSaveDraftResponse,
   DashboardStartPickerResponse
 } from '../../../shared/protocol';
-import type {
-  ConnectionStatus,
-  ContainerDna,
-  CrawlMode,
-  ElementDna,
-  FieldDef,
-  ScrapedRow,
-  SelectionPreview,
-  SessionConfig,
-  SessionDraft,
-  SessionState,
-  StoredRow,
-  TargetTab
+import {
+  DEFAULT_EXTENSION_SETTINGS,
+  type ConnectionStatus,
+  type ContainerDna,
+  type CrawlMode,
+  type ElementDna,
+  type ExtensionSettings,
+  type FieldDef,
+  type ScrapedRow,
+  type SelectionPreview,
+  type SessionConfig,
+  type SessionDraft,
+  type SessionState,
+  type StoredRow,
+  type TargetTab
 } from '../../../shared/types';
 import { rowDedupeKey, rowFingerprint } from '../../../core/dedupe';
 import { sleep } from '../../../core/scroll';
 import { expandUrlTemplate } from '../../../core/url-range';
-import { addRows, getAllSessionRows, getAllSessions, getSessionRows, putSession } from '../../../storage/db';
-import { csvHeaderLine, downloadBlob, makeExportName, rowsToCsv, rowsToJsonl } from '../../../storage/export';
+import {
+  addRows,
+  clearAllData,
+  getAllSessionRows,
+  getAllSessions,
+  getSessionRows,
+  getStorageSummary,
+  putSession
+} from '../../../storage/db';
+import {
+  csvHeaderLine,
+  downloadBlob,
+  makeExportName,
+  rowsToCsv,
+  rowsToJsonl,
+  type ExportFormatOptions
+} from '../../../storage/export';
 import { appendTextFile, clearFile, readTextFile } from '../../../storage/opfs-export';
 
 export type UiCrawlMode = CrawlMode | 'single-page';
@@ -89,6 +109,10 @@ function buildSession(config: SessionConfig): SessionState {
   };
 }
 
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
 export function formatDuration(seconds: number): string {
   const s = Math.max(0, seconds);
   if (s < 60) return `${s}s`;
@@ -113,12 +137,17 @@ export function useScraperEngine() {
   const [runMessage, setRunMessage] = useState<string>('Inspecting active page...');
   const [draftStatus, setDraftStatus] = useState<string>('');
   const [settings, setSettings] = useState<AdvancedSettings>(DEFAULT_SETTINGS);
+  const [extensionSettings, setExtensionSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
+  const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
+  const [storageSummary, setStorageSummary] = useState<{ sessions: number; rows: number }>({ sessions: 0, rows: 0 });
 
   const activeTabRef = useRef<TargetTab | null>(null);
+  const sandboxTabIdRef = useRef<number | null>(null);
   const currentPreviewRef = useRef<SelectionPreview | null>(null);
   const draftFieldsRef = useRef<FieldDef[]>([]);
   const activeSessionRef = useRef<SessionState | null>(null);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
+  const extensionSettingsRef = useRef<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
   const runLoopRef = useRef<Promise<void> | null>(null);
   const stopRequestedRef = useRef<boolean>(false);
@@ -132,6 +161,84 @@ export function useScraperEngine() {
   draftFieldsRef.current = draftFields;
   activeSessionRef.current = activeSession;
   settingsRef.current = settings;
+  extensionSettingsRef.current = extensionSettings;
+
+  const refreshStorageSummary = useCallback(async () => {
+    try {
+      const summary = await getStorageSummary();
+      setStorageSummary(summary);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshIncognitoAccess = useCallback(async () => {
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'DASHBOARD_CHECK_INCOGNITO'
+      })) as DashboardCheckIncognitoResponse;
+      if (res.ok) setIncognitoAllowed(res.value.allowed);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openExtensionSettings = useCallback(async () => {
+    await browser.runtime.sendMessage({ type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' });
+  }, []);
+
+  const updateExtensionSettings = useCallback((patch: Partial<ExtensionSettings>) => {
+    setExtensionSettings((prev) => {
+      const next: ExtensionSettings = { ...prev, ...patch };
+      extensionSettingsRef.current = next;
+      void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
+      // Sync crawl defaults into current session config if not currently running
+      if (!runLoopRef.current) {
+        setSettings((cur) => {
+          const updated: AdvancedSettings = {
+            ...cur,
+            delayMs: 'defaultDelayMs' in patch ? next.defaultDelayMs : cur.delayMs,
+            jitterMs: 'defaultJitterMs' in patch ? next.defaultJitterMs : cur.jitterMs,
+            timeoutMs: 'defaultTimeoutMs' in patch ? next.defaultTimeoutMs : cur.timeoutMs,
+            maxRetries: 'defaultMaxRetries' in patch ? next.defaultMaxRetries : cur.maxRetries
+          };
+          settingsRef.current = updated;
+          return updated;
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const resetExtensionSettings = useCallback(() => {
+    const next = { ...DEFAULT_EXTENSION_SETTINGS };
+    extensionSettingsRef.current = next;
+    setExtensionSettings(next);
+    void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
+    if (!runLoopRef.current) {
+      setSettings((cur) => {
+        const updated: AdvancedSettings = {
+          ...cur,
+          delayMs: next.defaultDelayMs,
+          jitterMs: next.defaultJitterMs,
+          timeoutMs: next.defaultTimeoutMs,
+          maxRetries: next.defaultMaxRetries
+        };
+        settingsRef.current = updated;
+        return updated;
+      });
+    }
+  }, []);
+
+  const clearHistory = useCallback(async () => {
+    if (runLoopRef.current) return;
+    await clearAllData();
+    activeSessionRef.current = null;
+    setActiveSession(null);
+    setSessionRows([]);
+    await refreshStorageSummary();
+    setRunMessage('Scrape history cleared.');
+  }, [refreshStorageSummary]);
 
   const setConn = useCallback((status: ConnectionStatus, label?: string) => {
     setConnectionStatus(status);
@@ -189,12 +296,15 @@ export function useScraperEngine() {
   }, []);
 
   const autoInspectTab = useCallback(async (tab: TargetTab): Promise<SelectionPreview | null> => {
+    const ext = extensionSettingsRef.current;
     setConn('connecting', 'Inspecting');
     setRunMessage('Inspecting page for tables and lists...');
     const res = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_AUTO_INSPECT',
       tabId: tab.id,
-      maxRows: 100
+      maxRows: ext.maxPreviewRows,
+      highlight: ext.highlightOnInspect,
+      detectNext: ext.autoDetectNext
     })) as DashboardAutoInspectResponse;
 
     if (!res.ok) {
@@ -211,22 +321,33 @@ export function useScraperEngine() {
     setDetectedCandidates(candidates);
     setCandidateIndex(0);
 
+    if (res.value.suggestedNext && !settingsRef.current.nextSelector.trim()) {
+      nextDnaRef.current = res.value.suggestedNext.dna;
+      setSettings((prev) => {
+        const next = { ...prev, nextSelector: res.value.suggestedNext!.selector };
+        settingsRef.current = next;
+        return next;
+      });
+    }
+
     if (candidates.length > 0) {
       setConn('connected', 'Ready');
       const first = candidates[0];
       applyPreview(first);
-      setRunMessage(`Found ${first.itemCount} items (${first.fields.length} columns). Ready to scrape or export.`);
+      setRunMessage(
+        `Found ${plural(first.itemCount, 'item')} (${plural(first.fields.length, 'column')}). Ready to scrape or export.`
+      );
       return first;
     }
 
     setConn('connected', 'Connected');
     setCurrentPreview(null);
     setDraftFields([]);
-    setRunMessage('No table auto-detected. Click Pick element to select manually.');
+    setRunMessage('No table detected. Click Pick element to select items manually.');
     return null;
   }, [applyPreview, setConn]);
 
-  const refreshActiveTab = useCallback(async (): Promise<SelectionPreview | null> => {
+  const refreshActiveTab = useCallback(async (forceInspect = false): Promise<SelectionPreview | null> => {
     if (runLoopRef.current) return currentPreviewRef.current;
     setConn('connecting', 'Checking tab');
     const response = (await browser.runtime.sendMessage({
@@ -246,7 +367,13 @@ export function useScraperEngine() {
       setDetectedCandidates([]);
       setCurrentPreview(null);
       setDraftFields([]);
-      setRunMessage('No supported http/https tab active.');
+      setRunMessage('Open an HTTP or HTTPS tab to begin.');
+      return null;
+    }
+
+    if (!forceInspect && !extensionSettingsRef.current.autoInspectOnOpen) {
+      setConn('connected', 'Ready');
+      setRunMessage('Auto-inspect is off in Settings. Click Pick element to select items.');
       return null;
     }
 
@@ -259,7 +386,7 @@ export function useScraperEngine() {
     const session = sessions[0];
     if (session.status === 'running') {
       session.status = 'paused';
-      session.lastError = session.lastError || 'Interrupted; ready to resume.';
+      session.lastError = session.lastError || 'Run interrupted. Ready to resume.';
       await putSession(session);
     }
     if (session.status !== 'paused') return;
@@ -287,14 +414,39 @@ export function useScraperEngine() {
       });
       const rows = await getSessionRows(session.id, 500);
       setSessionRows(rows.map((r) => r.data));
-      setRunMessage(`Paused run found (${session.totals.rowsSaved} rows). Click Resume to continue.`);
+      setRunMessage(`Paused run found (${plural(session.totals.rowsSaved, 'row')}). Click Resume to continue.`);
     }
   }, [sessionMatchesCurrent]);
 
   useEffect(() => {
     void (async () => {
+      try {
+        const res = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_GET_SETTINGS'
+        })) as DashboardGetSettingsResponse;
+        if (res.ok) {
+          const loaded = res.value.settings;
+          extensionSettingsRef.current = loaded;
+          setExtensionSettings(loaded);
+          setSettings((prev) => {
+            const next: AdvancedSettings = {
+              ...prev,
+              delayMs: loaded.defaultDelayMs,
+              jitterMs: loaded.defaultJitterMs,
+              timeoutMs: loaded.defaultTimeoutMs,
+              maxRetries: loaded.defaultMaxRetries
+            };
+            settingsRef.current = next;
+            return next;
+          });
+        }
+      } catch {
+        // use defaults
+      }
       const preview = await refreshActiveTab();
       await restorePausedSessionIfMatching(preview);
+      await refreshStorageSummary();
+      await refreshIncognitoAccess();
     })();
 
     const onMessage = (msg: unknown) => {
@@ -306,8 +458,12 @@ export function useScraperEngine() {
     return () => {
       browser.runtime.onMessage.removeListener(onMessage);
       if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
+      if (sandboxTabIdRef.current !== null) {
+        void browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current });
+        sandboxTabIdRef.current = null;
+      }
     };
-  }, [refreshActiveTab, restorePausedSessionIfMatching]);
+  }, [refreshActiveTab, refreshIncognitoAccess, refreshStorageSummary, restorePausedSessionIfMatching]);
 
   const tryAnotherTable = useCallback(async () => {
     if (runLoopRef.current || detectedCandidates.length <= 1 || !activeTabRef.current) return;
@@ -320,7 +476,9 @@ export function useScraperEngine() {
       setSessionRows([]);
     }
     applyPreview(candidate);
-    setRunMessage(`Switched to table ${nextIdx + 1} of ${detectedCandidates.length} (${candidate.itemCount} items).`);
+    setRunMessage(
+      `Switched to table ${nextIdx + 1} of ${detectedCandidates.length} (${plural(candidate.itemCount, 'item')}).`
+    );
     await browser.runtime.sendMessage({
       type: 'DASHBOARD_HIGHLIGHT_SELECTOR',
       tabId: activeTabRef.current.id,
@@ -334,7 +492,7 @@ export function useScraperEngine() {
     const tab = activeTabRef.current;
     if (!tab) return;
     setConn('connecting', 'Picking');
-    setRunMessage('Click any repeating item/row on the webpage (Esc to cancel).');
+    setRunMessage('Click any repeating item on the page (Esc to cancel).');
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_START_PICKER',
       tabId: tab.id
@@ -353,7 +511,7 @@ export function useScraperEngine() {
     setDetectedCandidates([response.value.preview]);
     setCandidateIndex(0);
     applyPreview(response.value.preview);
-    setRunMessage(`Selected ${response.value.preview.itemCount} matching items.`);
+    setRunMessage(`Selected ${plural(response.value.preview.itemCount, 'matching item')}.`);
   }, [applyPreview, refreshActiveTab, setConn]);
 
   const pickNextButton = useCallback(async () => {
@@ -362,7 +520,7 @@ export function useScraperEngine() {
     const tab = activeTabRef.current;
     if (!tab) return;
     setConn('connecting', 'Locate Next');
-    setRunMessage('Click the "Next" pagination button/link on the webpage (Esc to cancel).');
+    setRunMessage('Click the "Next" button or link on the page (Esc to cancel).');
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_PICK_NEXT',
       tabId: tab.id
@@ -383,7 +541,7 @@ export function useScraperEngine() {
       settingsRef.current = next;
       return next;
     });
-    setRunMessage(`Next button located with DNA (${response.value.nextSelector}). Click Start scraping to crawl pages.`);
+    setRunMessage('Next button selected. Click Start scraping to paginate.');
   }, [refreshActiveTab, setConn]);
 
   const syncFieldsToSession = useCallback((fields: FieldDef[]) => {
@@ -429,7 +587,7 @@ export function useScraperEngine() {
 
   const addField = useCallback(() => {
     if (!currentPreviewRef.current) {
-      setRunMessage('Inspect or pick a table first before adding columns.');
+      setRunMessage('Select or inspect a table before adding columns.');
       return;
     }
     setDraftFields((prev) => {
@@ -451,14 +609,14 @@ export function useScraperEngine() {
     setDraftFields(restored);
     syncFieldsToSession(restored);
     setColumnsRevision((r) => r + 1);
-    setRunMessage('Columns restored to detected defaults.');
+    setRunMessage('Columns reset to detected defaults.');
   }, [originalFields, syncFieldsToSession]);
 
   const refreshPreview = useCallback(async () => {
     const tab = activeTabRef.current;
     const preview = currentPreviewRef.current;
     if (!tab || !preview) {
-      setRunMessage('Pick or inspect a page first.');
+      setRunMessage('Inspect or select a table first.');
       return;
     }
     const response = (await browser.runtime.sendMessage({
@@ -467,7 +625,7 @@ export function useScraperEngine() {
       itemSelector: preview.itemSelector,
       itemDna: preview.itemDna,
       fields: draftFieldsRef.current,
-      maxRows: 100
+      maxRows: extensionSettingsRef.current.maxPreviewRows
     })) as DashboardPreviewSelectionResponse;
     if (!response.ok) {
       setRunMessage(`Preview refresh failed: ${response.error}`);
@@ -475,7 +633,7 @@ export function useScraperEngine() {
     }
     currentPreviewRef.current = response.value.preview;
     setCurrentPreview(response.value.preview);
-    setRunMessage(`Preview refreshed (${response.value.preview.itemCount} items on page).`);
+    setRunMessage(`Preview refreshed (${plural(response.value.preview.itemCount, 'item')} on page).`);
   }, []);
 
   const saveDraft = useCallback(async () => {
@@ -515,11 +673,22 @@ export function useScraperEngine() {
     setActiveSession(snapshot);
   }, []);
 
+  const getExportOptions = (): ExportFormatOptions => {
+    const ext = extensionSettingsRef.current;
+    return {
+      delimiter: ext.csvDelimiter,
+      includeBom: ext.csvIncludeBom,
+      includeSourceUrl: ext.includeSourceUrl,
+      emptyValue: ext.emptyCellValue
+    };
+  };
+
   const ensureExportFiles = async (session: SessionState) => {
+    const opts = getExportOptions();
     const csv = await readTextFile(csvName(session));
     if (csv == null) {
       await clearFile(csvName(session));
-      await appendTextFile(csvName(session), csvHeaderLine(session.config.fields));
+      await appendTextFile(csvName(session), csvHeaderLine(session.config.fields, opts));
     }
     const jsonl = await readTextFile(jsonlName(session));
     if (jsonl == null) await clearFile(jsonlName(session));
@@ -527,8 +696,9 @@ export function useScraperEngine() {
 
   const appendRowsToExports = async (session: SessionState, rows: StoredRow[]) => {
     if (rows.length === 0) return;
-    await appendTextFile(csvName(session), rowsToCsv(rows, session.config.fields, false));
-    await appendTextFile(jsonlName(session), rowsToJsonl(rows, session.config.fields));
+    const opts = getExportOptions();
+    await appendTextFile(csvName(session), rowsToCsv(rows, session.config.fields, false, opts));
+    await appendTextFile(jsonlName(session), rowsToJsonl(rows, session.config.fields, opts));
   };
 
   const loadSeenKeys = async (sessionId: string) => {
@@ -563,17 +733,17 @@ export function useScraperEngine() {
       if (res.ok) return;
       await sleep(400);
     }
-    throw new Error('Page did not become ready in time');
+    throw new Error('Timed out waiting for page to load');
   };
 
-  const navigateTo = async (tabId: number, url: string) => {
+  const navigateTo = async (tabId: number, url: string, updateActive = true) => {
     const res = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_NAVIGATE_TAB',
       tabId,
       url
     })) as DashboardNavigateTabResponse;
     if (!res.ok) throw new Error(res.error);
-    updateTab(res.value.tab);
+    if (updateActive) updateTab(res.value.tab);
   };
 
   const processExtraction = async (
@@ -645,7 +815,7 @@ export function useScraperEngine() {
     }
   };
 
-  const runUrlRange = async (session: SessionState, tabId: number) => {
+  const runUrlRange = async (session: SessionState, tabId: number, initialTabUrl?: string, isSandbox = false) => {
     const urls = expandUrlTemplate(session.config.urlTemplate || session.config.startUrl);
     const startIndex = Math.max(0, session.currentPageIndex);
     for (let i = startIndex; i < urls.length; i++) {
@@ -661,7 +831,7 @@ export function useScraperEngine() {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage('Scrape completed.');
+        setRunMessage('Finished.');
         return;
       }
       const url = urls[i];
@@ -670,8 +840,8 @@ export function useScraperEngine() {
       let success = false;
       while (attempt <= session.config.config.maxRetries && !success) {
         try {
-          if (!(i === 0 && activeTabRef.current?.url === url)) {
-            await navigateTo(tabId, url);
+          if (!(i === 0 && initialTabUrl === url)) {
+            await navigateTo(tabId, url, !isSandbox);
           }
           await waitForReady(tabId, session.config.config.timeoutMs);
           const extractionRes = await extractCurrentPage(
@@ -681,7 +851,7 @@ export function useScraperEngine() {
             session.config.itemDna
           );
           if (!extractionRes.ok) throw new Error(extractionRes.error);
-          if (extractionRes.value.blocked) {
+          if (extensionSettingsRef.current.stopOnBlock && extractionRes.value.blocked) {
             session.status = 'error';
             session.lastError = `Blocked: ${extractionRes.value.blocked} (${url})`;
             await checkpoint(session, i, url);
@@ -715,12 +885,12 @@ export function useScraperEngine() {
     session.finishedAt = nowIso();
     session.lastError = undefined;
     await persistSession(session);
-    setRunMessage(`Completed: ${session.totals.rowsSaved} rows saved.`);
+    setRunMessage(`Finished: ${plural(session.totals.rowsSaved, 'row')} saved.`);
   };
 
-  const runNextButton = async (session: SessionState, tabId: number) => {
+  const runNextButton = async (session: SessionState, tabId: number, isSandbox = false) => {
     const nextSelector = session.config.nextSelector;
-    if (!nextSelector) throw new Error('Missing next selector');
+    if (!nextSelector) throw new Error('Missing "Next" button selector');
     let pageIndex = session.currentPageIndex || 0;
     let lastPageSig: string | null = null;
     let repeatCount = 0;
@@ -734,16 +904,18 @@ export function useScraperEngine() {
         setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
         return;
       }
-      setRunMessage(`Extracting page ${pageIndex + 1} (Next button)...`);
+      setRunMessage(`Scraping page ${pageIndex + 1}...`);
       const extracted = await extractWithRetry(session, tabId);
-      if (extracted.blocked) {
+      if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
         session.status = 'error';
         session.lastError = `Blocked: ${extracted.blocked}`;
         await checkpoint(session, pageIndex, extracted.extraction.url);
         setRunMessage(session.lastError);
         return;
       }
-      updateTab({ id: tabId, url: extracted.extraction.url, title: extracted.extraction.title });
+      if (!isSandbox) {
+        updateTab({ id: tabId, url: extracted.extraction.url, title: extracted.extraction.title });
+      }
       const firstRowSig = extracted.extraction.rows[0]
         ? rowFingerprint(extracted.extraction.rows[0], session.config.fields)
         : 'empty';
@@ -754,7 +926,9 @@ export function useScraperEngine() {
           session.status = 'done';
           session.finishedAt = nowIso();
           await persistSession(session);
-          setRunMessage(`Finished: ${session.totals.rowsSaved} rows across ${session.totals.pagesVisited} page(s).`);
+          setRunMessage(
+            `Finished: ${plural(session.totals.rowsSaved, 'row')} across ${plural(session.totals.pagesVisited, 'page')}.`
+          );
           return;
         }
       } else {
@@ -785,7 +959,7 @@ export function useScraperEngine() {
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
       if (!nextRes.ok) throw new Error(nextRes.error);
-      if (nextRes.value.blocked) {
+      if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         session.status = 'error';
         session.lastError = `Blocked: ${nextRes.value.blocked}`;
         await persistSession(session);
@@ -796,7 +970,9 @@ export function useScraperEngine() {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage(`Finished: ${session.totals.rowsSaved} rows across ${session.totals.pagesVisited} page(s).`);
+        setRunMessage(
+          `Finished: ${plural(session.totals.rowsSaved, 'row')} across ${plural(session.totals.pagesVisited, 'page')}.`
+        );
         return;
       }
       pageIndex++;
@@ -806,7 +982,7 @@ export function useScraperEngine() {
     session.status = 'done';
     session.finishedAt = nowIso();
     await persistSession(session);
-    setRunMessage('Reached max pages limit.');
+    setRunMessage('Reached maximum page limit.');
   };
 
   const runInfiniteScroll = async (session: SessionState, tabId: number) => {
@@ -821,9 +997,9 @@ export function useScraperEngine() {
         setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
         return;
       }
-      setRunMessage(`Scrolling batch ${pageIndex + 1}...`);
+      setRunMessage(`Scrolling to load batch ${pageIndex + 1}...`);
       const extracted = await extractWithRetry(session, tabId);
-      if (extracted.blocked) {
+      if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
         session.status = 'error';
         session.lastError = `Blocked: ${extracted.blocked}`;
         await checkpoint(session, pageIndex, extracted.extraction.url);
@@ -841,7 +1017,7 @@ export function useScraperEngine() {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage(`Finished: ${session.totals.rowsSaved} rows collected.`);
+        setRunMessage(`Finished: ${plural(session.totals.rowsSaved, 'row')} saved.`);
         return;
       }
 
@@ -853,7 +1029,7 @@ export function useScraperEngine() {
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
       if (!nextRes.ok) throw new Error(nextRes.error);
-      if (nextRes.value.blocked) {
+      if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         session.status = 'error';
         session.lastError = `Blocked: ${nextRes.value.blocked}`;
         await persistSession(session);
@@ -868,14 +1044,14 @@ export function useScraperEngine() {
     session.status = 'done';
     session.finishedAt = nowIso();
     await persistSession(session);
-    setRunMessage('Reached max scroll batches limit.');
+    setRunMessage('Reached maximum scroll limit.');
   };
 
   const getConfigFromUi = (): SessionConfig | null => {
     const preview = currentPreviewRef.current;
     const fields = draftFieldsRef.current;
     if (!preview || fields.length === 0) {
-      setRunMessage('No data selected. Click Pick element first.');
+      setRunMessage('No items selected. Click Pick element first.');
       return null;
     }
     const cfg = settingsRef.current;
@@ -902,11 +1078,11 @@ export function useScraperEngine() {
       }
     };
     if (mode === 'url-range' && !config.urlTemplate) {
-      setRunMessage('URL template is required for URL-range mode.');
+      setRunMessage('Enter a URL template for URL range mode.');
       return null;
     }
     if (mode === 'next-button' && !config.nextSelector) {
-      setRunMessage('Click Locate "Next" or enter a Next selector in Advanced options.');
+      setRunMessage('Click Locate "Next" or enter a selector in Advanced options.');
       return null;
     }
     return config;
@@ -920,7 +1096,7 @@ export function useScraperEngine() {
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) {
-      setRunMessage('Open a supported http/https tab first.');
+      setRunMessage('Open an HTTP or HTTPS tab first.');
       return;
     }
 
@@ -941,12 +1117,38 @@ export function useScraperEngine() {
       await loadSeenKeys(session.id);
     }
 
+    let runTabId = tab.id;
+    let initialRunUrl = tab.url;
+    const useSandbox = extensionSettingsRef.current.sandboxIncognito && !tab.incognito;
+
+    if (useSandbox) {
+      if (sandboxTabIdRef.current !== null) {
+        runTabId = sandboxTabIdRef.current;
+      } else {
+        setConn('connecting', 'Starting incognito');
+        setRunMessage('Opening incognito scraping window...');
+        const sandboxUrl = session.currentUrl || session.config.startUrl;
+        const sandboxRes = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_OPEN_SANDBOX_TAB',
+          url: sandboxUrl
+        })) as DashboardOpenTabResponse;
+        if (!sandboxRes.ok) {
+          setConn('error', 'Incognito disabled');
+          setRunMessage(sandboxRes.error);
+          return;
+        }
+        runTabId = sandboxRes.value.tab.id;
+        initialRunUrl = sandboxRes.value.tab.url;
+        sandboxTabIdRef.current = runTabId;
+      }
+    }
+
     session.status = 'running';
     session.startedAt = session.startedAt ?? nowIso();
     session.lastError = undefined;
     await persistSession(session);
-    setRunMessage('Scraping started...');
-    setConn('connecting', 'Scraping');
+    setRunMessage(useSandbox ? 'Scraping in incognito window...' : 'Scraping started...');
+    setConn('connecting', useSandbox ? 'Incognito' : 'Scraping');
 
     setIsRunning(true);
     setElapsedSeconds(0);
@@ -958,9 +1160,9 @@ export function useScraperEngine() {
 
     const loop = (async () => {
       try {
-        if (session.config.mode === 'url-range') await runUrlRange(session, tab.id);
-        else if (session.config.mode === 'next-button') await runNextButton(session, tab.id);
-        else await runInfiniteScroll(session, tab.id);
+        if (session.config.mode === 'url-range') await runUrlRange(session, runTabId, initialRunUrl, useSandbox);
+        else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
+        else await runInfiniteScroll(session, runTabId);
       } catch (error) {
         session.status = 'error';
         session.lastError = error instanceof Error ? error.message : String(error);
@@ -972,11 +1174,16 @@ export function useScraperEngine() {
           clearInterval(elapsedTimerRef.current);
           elapsedTimerRef.current = undefined;
         }
+        if (useSandbox && sandboxTabIdRef.current !== null && session.status !== 'paused') {
+          await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current });
+          sandboxTabIdRef.current = null;
+        }
         runLoopRef.current = null;
         setIsRunning(false);
         if (session.status !== 'error') setConn('connected', 'Ready');
         const stored = await getSessionRows(session.id, 500);
         setSessionRows(stored.map((r) => r.data));
+        await refreshStorageSummary();
       }
     })();
 
@@ -990,7 +1197,7 @@ export function useScraperEngine() {
       return;
     }
     pauseRequestedRef.current = true;
-    setRunMessage('Pausing after current step...');
+    setRunMessage('Pausing after current page...');
   }, []);
 
   const stopRun = useCallback(() => {
@@ -999,7 +1206,7 @@ export function useScraperEngine() {
       return;
     }
     stopRequestedRef.current = true;
-    setRunMessage('Stopping after current step...');
+    setRunMessage('Stopping after current page...');
   }, []);
 
   const getExportPayload = useCallback(async (): Promise<{
@@ -1018,7 +1225,7 @@ export function useScraperEngine() {
     }
 
     if (!preview || fields.length === 0) {
-      setRunMessage('Nothing to export yet. Inspect or select a table first.');
+      setRunMessage('No data to export. Inspect or select a table first.');
       return null;
     }
 
@@ -1049,58 +1256,71 @@ export function useScraperEngine() {
   const exportCsv = useCallback(async () => {
     const payload = await getExportPayload();
     if (!payload) return;
+    const opts = getExportOptions();
     downloadBlob(
       `${payload.filenameBase}.csv`,
-      new Blob([rowsToCsv(payload.rows, payload.fields)], { type: 'text/csv;charset=utf-8' })
+      new Blob([rowsToCsv(payload.rows, payload.fields, true, opts)], { type: 'text/csv;charset=utf-8' })
     );
-    setRunMessage(`Exported CSV (${payload.rows.length} rows).`);
+    setRunMessage(`Exported CSV (${plural(payload.rows.length, 'row')}).`);
   }, [getExportPayload]);
 
   const exportJsonl = useCallback(async () => {
     const payload = await getExportPayload();
     if (!payload) return;
+    const opts = getExportOptions();
     downloadBlob(
       `${payload.filenameBase}.jsonl`,
-      new Blob([rowsToJsonl(payload.rows, payload.fields)], { type: 'application/x-ndjson;charset=utf-8' })
+      new Blob([rowsToJsonl(payload.rows, payload.fields, opts)], { type: 'application/x-ndjson;charset=utf-8' })
     );
-    setRunMessage(`Exported JSONL (${payload.rows.length} rows).`);
+    setRunMessage(`Exported JSONL (${plural(payload.rows.length, 'row')}).`);
   }, [getExportPayload]);
 
   const exportXlsx = useCallback(async () => {
     const payload = await getExportPayload();
     if (!payload) return;
     const { rows, fields, filenameBase } = payload;
+    const { includeSourceUrl, emptyValue = '' } = getExportOptions();
     const esc = (v: string) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const header = ['sourceUrl', ...fields.map((f) => f.name)];
+    const header = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
     const table =
       '<table><thead><tr>' +
       header.map((h) => `<th>${esc(h)}</th>`).join('') +
       '</tr></thead><tbody>' +
       rows
-        .map(
-          (r) =>
-            '<tr>' +
-            [r.sourceUrl, ...fields.map((f) => r.data[f.id] ?? '')].map((v) => `<td>${esc(v)}</td>`).join('') +
-            '</tr>'
-        )
+        .map((r) => {
+          const vals = fields.map((f) => {
+            const v = r.data[f.id];
+            return v === undefined || v === '' ? emptyValue : v;
+          });
+          const rowCells = includeSourceUrl ? [r.sourceUrl, ...vals] : vals;
+          return '<tr>' + rowCells.map((v) => `<td>${esc(v)}</td>`).join('') + '</tr>';
+        })
         .join('') +
       '</tbody></table>';
     const html = `<!doctype html><html><head><meta charset="UTF-8"></head><body>${table}</body></html>`;
     downloadBlob(`${filenameBase}.xls`, new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' }));
-    setRunMessage(`Exported Excel (.xls) (${rows.length} rows).`);
+    setRunMessage(`Exported Excel (.xls) (${plural(rows.length, 'row')}).`);
   }, [getExportPayload]);
 
   const copyAll = useCallback(async () => {
     const payload = await getExportPayload();
     if (!payload) return;
     const { rows, fields } = payload;
+    const { emptyValue = '' } = getExportOptions();
     const cleanCell = (v: string) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
     const lines = [
       fields.map((f) => cleanCell(f.name)).join('\t'),
-      ...rows.map((r) => fields.map((f) => cleanCell(r.data[f.id] ?? '')).join('\t'))
+      ...rows.map((r) =>
+        fields
+          .map((f) => {
+            const v = r.data[f.id];
+            return cleanCell(v === undefined || v === '' ? emptyValue : v);
+          })
+          .join('\t')
+      )
     ];
     await navigator.clipboard.writeText(lines.join('\n'));
-    setRunMessage(`Copied ${rows.length} rows to clipboard.`);
+    setRunMessage(`Copied ${plural(rows.length, 'row')} to clipboard.`);
   }, [getExportPayload]);
 
   const showingCollected =
@@ -1131,6 +1351,15 @@ export function useScraperEngine() {
     draftStatus,
     settings,
     updateSettings,
+    extensionSettings,
+    incognitoAllowed,
+    refreshIncognitoAccess,
+    openExtensionSettings,
+    updateExtensionSettings,
+    resetExtensionSettings,
+    storageSummary,
+    refreshStorageSummary,
+    clearHistory,
     tryAnotherTable,
     startPicker,
     pickNextButton,

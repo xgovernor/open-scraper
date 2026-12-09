@@ -152,3 +152,22 @@ export async function countSessionRows(sessionId: string): Promise<number> {
   db.close();
   return count;
 }
+
+export async function getStorageSummary(): Promise<{ sessions: number; rows: number }> {
+  const db = await openDb();
+  const tx = db.transaction(['sessions', 'rows'], 'readonly');
+  const sessions = await req(tx.objectStore('sessions').count());
+  const rows = await req(tx.objectStore('rows').count());
+  await txDone(tx);
+  db.close();
+  return { sessions, rows };
+}
+
+export async function clearAllData(): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(['sessions', 'rows'], 'readwrite');
+  tx.objectStore('sessions').clear();
+  tx.objectStore('rows').clear();
+  await txDone(tx);
+  db.close();
+}

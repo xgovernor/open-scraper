@@ -220,7 +220,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         className="sheet-resize-handle"
         role="separator"
         aria-orientation="horizontal"
-        title="Drag to resize datatable height (double-click to reset)"
+        title="Drag to resize table height (double-click to reset)"
         onPointerDown={handleResizeStart}
         onDoubleClick={() => setPanelHeight(null)}
       >
@@ -237,7 +237,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Re-extract preview from page"
+            title="Refresh preview from page"
             onClick={onRefreshPreview}
           >
             ↻ Refresh
@@ -245,7 +245,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Restore originally detected columns"
+            title="Restore detected columns"
             onClick={onResetColumns}
           >
             Reset columns
@@ -272,12 +272,11 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <div className="excel-empty">
           {!hasActiveTab ? (
             <p>
-              Open a normal <strong>http/https</strong> webpage in your browser, then click the OpenScrape icon.
+              Open an <strong>HTTP/HTTPS</strong> page in your browser, then click the OpenScrape icon.
             </p>
           ) : (
             <p>
-              No repeating table or list was auto-detected. Click <strong>Pick element</strong> to select items on the
-              page.
+              No repeating table or list detected. Click <strong>Pick element</strong> to select items manually.
             </p>
           )}
         </div>
@@ -290,7 +289,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               columnDefs={columnDefs}
               defaultColDef={defaultColDef}
               gridOptions={gridOptions}
-              overlayNoRowsTemplate="<span class='muted'>No rows extracted yet for this selection.</span>"
+              overlayNoRowsTemplate="<span class='muted'>No rows extracted yet.</span>"
             />
           </div>
         </div>

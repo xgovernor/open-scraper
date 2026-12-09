@@ -1,4 +1,4 @@
-import type { ContainerDna, ElementDna, FieldDef, PageExtraction, PingResult, SelectionPreview, SessionConfig, SessionDraft, SessionState, TargetTab } from './types';
+import type { ContainerDna, ElementDna, ExtensionSettings, FieldDef, PageExtraction, PingResult, SelectionPreview, SessionConfig, SessionDraft, SessionState, TargetTab } from './types';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -7,7 +7,7 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_PING_TAB'; tabId: number }
   | { type: 'DASHBOARD_OPEN_TAB'; url: string }
   | { type: 'DASHBOARD_NAVIGATE_TAB'; tabId: number; url: string }
-  | { type: 'DASHBOARD_AUTO_INSPECT'; tabId: number; maxRows?: number }
+  | { type: 'DASHBOARD_AUTO_INSPECT'; tabId: number; maxRows?: number; highlight?: boolean; detectNext?: boolean }
   | { type: 'DASHBOARD_HIGHLIGHT_SELECTOR'; tabId: number; itemSelector: string }
   | { type: 'DASHBOARD_START_PICKER'; tabId: number }
   | { type: 'DASHBOARD_PICK_NEXT'; tabId: number }
@@ -16,11 +16,17 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_CLICK_NEXT'; tabId: number; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SCROLL_NEXT'; tabId: number; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SAVE_DRAFT'; draft: SessionDraft }
-  | { type: 'DASHBOARD_GET_DRAFT' };
+  | { type: 'DASHBOARD_GET_DRAFT' }
+  | { type: 'DASHBOARD_GET_SETTINGS' }
+  | { type: 'DASHBOARD_SAVE_SETTINGS'; settings: ExtensionSettings }
+  | { type: 'DASHBOARD_CHECK_INCOGNITO' }
+  | { type: 'DASHBOARD_OPEN_SANDBOX_TAB'; url: string }
+  | { type: 'DASHBOARD_CLOSE_TAB'; tabId: number }
+  | { type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' };
 
 export type BackgroundToContentMessage =
   | { type: 'CONTENT_PING' }
-  | { type: 'CONTENT_AUTO_INSPECT'; maxRows?: number }
+  | { type: 'CONTENT_AUTO_INSPECT'; maxRows?: number; highlight?: boolean; detectNext?: boolean }
   | { type: 'CONTENT_HIGHLIGHT_SELECTOR'; itemSelector: string }
   | { type: 'CONTENT_START_PICKER' }
   | { type: 'CONTENT_PICK_NEXT' }
@@ -47,7 +53,10 @@ export type DashboardGetActiveTabResponse = Result<{ tab: TargetTab | null }>;
 export type DashboardPingTabResponse = Result<{ result: PingResult }>;
 export type DashboardOpenTabResponse = Result<{ tab: TargetTab }>;
 export type DashboardNavigateTabResponse = Result<{ tab: TargetTab }>;
-export type DashboardAutoInspectResponse = Result<{ candidates: SelectionPreview[] }>;
+export type DashboardAutoInspectResponse = Result<{
+  candidates: SelectionPreview[];
+  suggestedNext?: { selector: string; dna: ElementDna };
+}>;
 export type DashboardHighlightResponse = Result<{ count: number }>;
 export type DashboardStartPickerResponse = Result<{ preview: SelectionPreview }>;
 export type DashboardPickNextResponse = Result<{ nextSelector: string; nextDna?: ElementDna }>;
@@ -56,6 +65,10 @@ export type DashboardExtractPageResponse = Result<{ extraction: PageExtraction; 
 export type DashboardNextResponse = Result<{ changed: boolean; blocked?: string; url: string }>;
 export type DashboardSaveDraftResponse = Result<{ saved: true }>;
 export type DashboardGetDraftResponse = Result<{ draft: SessionDraft | null }>;
+export type DashboardGetSettingsResponse = Result<{ settings: ExtensionSettings }>;
+export type DashboardSaveSettingsResponse = Result<{ saved: true }>;
+export type DashboardCheckIncognitoResponse = Result<{ allowed: boolean }>;
+export type DashboardCloseTabResponse = Result<{ closed: true }>;
 
 export function isContentPong(value: unknown): value is ContentToBackgroundResponse {
   if (!value || typeof value !== 'object') return false;

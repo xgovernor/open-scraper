@@ -25,7 +25,9 @@ interface HeroSectionProps {
   draftStatus: string;
   settings: AdvancedSettings;
   advancedOpen: boolean;
+  settingsOpen: boolean;
   onToggleAdvanced: () => void;
+  onToggleSettings: () => void;
   onUpdateSettings: (patch: Partial<AdvancedSettings>) => void;
   onStartOrResume: () => void;
   onPause: () => void;
@@ -54,7 +56,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   draftStatus,
   settings,
   advancedOpen,
+  settingsOpen,
   onToggleAdvanced,
+  onToggleSettings,
   onUpdateSettings,
   onStartOrResume,
   onPause,
@@ -66,8 +70,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onRemoveField,
   onSaveDraft
 }) => {
-  const pageTitle = activeTab?.title || activeTab?.url || 'No active webpage';
-  const pageUrl = activeTab?.url || 'Open a normal http/https webpage in your browser.';
+  const pageTitle = activeTab?.title || activeTab?.url || 'No active page';
+  const pageUrl = activeTab?.url || 'Open an HTTP or HTTPS page in your browser to begin.';
 
   return (
     <header className="hero">
@@ -80,6 +84,29 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
         <div className="hero-top-actions">
           <div className={`pill pill-${connectionStatus}`}>{connectionLabel}</div>
+          <button
+            type="button"
+            className="pill-icon-btn"
+            aria-label="Extension settings"
+            aria-expanded={settingsOpen}
+            title="Extension settings"
+            onClick={onToggleSettings}
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
         </div>
       </div>
 
@@ -171,8 +198,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 value={settings.mode}
                 onChange={(e) => onUpdateSettings({ mode: e.target.value as UiCrawlMode })}
               >
-                <option value="single-page">Current page only</option>
-                <option value="url-range">URL range (large runs)</option>
+                <option value="single-page">Current page</option>
+                <option value="url-range">URL range</option>
                 <option value="next-button">Next button</option>
                 <option value="infinite-scroll">Infinite scroll</option>
               </select>
@@ -273,7 +300,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 value={settings.dedupeKeyFieldId}
                 onChange={(e) => onUpdateSettings({ dedupeKeyFieldId: e.target.value })}
               >
-                <option value="">(none)</option>
+                <option value="">None</option>
                 {draftFields.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name || f.id}
@@ -313,10 +340,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                             value={field.kind}
                             onChange={(e) => onUpdateField(field.id, { kind: e.target.value as FieldKind })}
                           >
-                            <option value="text">text</option>
-                            <option value="link">link</option>
-                            <option value="image">image</option>
-                            <option value="attribute">attribute</option>
+                            <option value="text">Text</option>
+                            <option value="link">Link</option>
+                            <option value="image">Image</option>
+                            <option value="attribute">Attribute</option>
                           </select>
                         </td>
                         <td>
@@ -329,7 +356,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         <td>
                           <input
                             className="input"
-                            placeholder={field.kind === 'attribute' ? 'alt/title' : ''}
+                            placeholder={field.kind === 'attribute' ? 'e.g. alt, title' : ''}
                             value={field.attribute ?? ''}
                             onChange={(e) =>
                               onUpdateField(field.id, { attribute: e.target.value || undefined })

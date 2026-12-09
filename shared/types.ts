@@ -4,6 +4,8 @@ export interface TargetTab {
   id: number;
   url: string;
   title: string;
+  incognito?: boolean;
+  windowId?: number;
 }
 
 export interface PingResult {
@@ -152,3 +154,41 @@ export interface PageExtraction {
   rows: ScrapedRow[];
   blockedReason?: string;
 }
+
+export type CsvDelimiter = ',' | ';' | '\t';
+
+export interface ExtensionSettings {
+  version: 1;
+  autoInspectOnOpen: boolean;
+  highlightOnInspect: boolean;
+  maxPreviewRows: number;
+  autoDetectNext: boolean;
+  defaultDelayMs: number;
+  defaultJitterMs: number;
+  defaultTimeoutMs: number;
+  defaultMaxRetries: number;
+  stopOnBlock: boolean;
+  sandboxIncognito: boolean;
+  csvDelimiter: CsvDelimiter;
+  csvIncludeBom: boolean;
+  includeSourceUrl: boolean;
+  emptyCellValue: string;
+}
+
+export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
+  version: 1,
+  autoInspectOnOpen: true,
+  highlightOnInspect: true,
+  maxPreviewRows: 100,
+  autoDetectNext: false,
+  defaultDelayMs: 1000,
+  defaultJitterMs: 400,
+  defaultTimeoutMs: 15000,
+  defaultMaxRetries: 3,
+  stopOnBlock: true,
+  sandboxIncognito: false,
+  csvDelimiter: ',',
+  csvIncludeBom: true,
+  includeSourceUrl: true,
+  emptyCellValue: ''
+};
