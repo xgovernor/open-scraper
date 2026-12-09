@@ -88,7 +88,8 @@
     "resumeOnCurrentTab": "Resume on current tab",
     "tabClosedPaused": "Target tab closed",
     "themeDarkAria": "Switch to dark theme",
-    "themeLightAria": "Switch to light theme"
+    "themeLightAria": "Switch to light theme",
+    "advancedOptionsTitle": "Advanced run options"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -276,5 +277,8 @@
     "extractFailed": "Could not extract page: {{error}}",
     "clickNextFailed": "Could not click next: {{error}}",
     "scrollFailed": "Could not scroll: {{error}}"
+  },
+  "common": {
+    "close": "Close"
   }
 }

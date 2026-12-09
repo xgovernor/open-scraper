@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { SUPPORTED_LANGUAGES } from '../../../shared/i18n';
 import type { CsvDelimiter, ExtensionSettings, LanguageSetting } from '../../../shared/types';
+import { BottomDrawer } from './BottomDrawer';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -16,8 +17,6 @@ interface SettingsDrawerProps {
   onOpenExtensionSettings: () => void;
 }
 
-const CLOSE_ANIMATION_MS = 180;
-
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   open,
   settings,
@@ -30,124 +29,25 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClearHistory,
   onOpenExtensionSettings
 }) => {
-  const [rendered, setRendered] = useState(open);
-  const [closing, setClosing] = useState(false);
   const { t } = useTranslation();
   const [confirmClear, setConfirmClear] = useState(false);
-  const [drawerHeight, setDrawerHeight] = useState<number | null>(null);
-  const [isResizing, setIsResizing] = useState(false);
-
-  const drawerRef = useRef<HTMLElement | null>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = undefined;
-    }
-
-    if (open) {
-      setRendered(true);
-      setClosing(false);
-    } else if (rendered) {
-      setClosing(true);
-      setConfirmClear(false);
-      closeTimerRef.current = setTimeout(() => {
-        setRendered(false);
-        setClosing(false);
-        closeTimerRef.current = undefined;
-      }, CLOSE_ANIMATION_MS);
-    }
-  }, [open, rendered]);
-
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-      dragCleanupRef.current?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  const handleResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !drawerRef.current) return;
-    event.preventDefault();
-    const startY = event.clientY;
-    const startHeight = drawerRef.current.getBoundingClientRect().height;
-    setIsResizing(true);
-
-    const onMove = (moveEvent: PointerEvent) => {
-      const minH = 240;
-      const maxH = Math.max(320, Math.round(window.innerHeight * 0.92));
-      const next = Math.round(Math.max(minH, Math.min(maxH, startHeight + (startY - moveEvent.clientY))));
-      setDrawerHeight(next);
-    };
-
-    const cleanup = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', cleanup);
-      window.removeEventListener('pointercancel', cleanup);
-      dragCleanupRef.current = null;
-      setIsResizing(false);
-    };
-
-    dragCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', cleanup);
-    window.addEventListener('pointercancel', cleanup);
-  }, []);
-
-  if (!rendered) return null;
+    if (!open) setConfirmClear(false);
+  }, [open]);
 
   return (
-    <div
-      className={`settings-backdrop${closing ? ' is-closing' : ''}`}
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <BottomDrawer
+      open={open}
+      title={t('settings.title')}
+      ariaLabel={t('settings.title')}
+      onClose={onClose}
+      headerActions={
+        <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>
+          {t('settings.resetDefaults')}
+        </button>
+      }
     >
-      <aside
-        ref={drawerRef}
-        className={`settings-drawer${closing ? ' is-closing' : ''}${isResizing ? ' is-resizing' : ''}`}
-        style={drawerHeight !== null ? { height: `${drawerHeight}px`, maxHeight: '92vh' } : undefined}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('settings.dialogAria')}
-      >
-        <div
-          className="settings-resize-handle"
-          role="separator"
-          aria-orientation="horizontal"
-          title={t('settings.resizeHandle')}
-          onPointerDown={handleResizeStart}
-          onDoubleClick={() => setDrawerHeight(null)}
-        >
-          <span className="sheet-resize-grip" />
-        </div>
-
-        <div className="settings-header">
-          <div className="settings-header-spacer" aria-hidden="true" />
-          <h2>{t('settings.title')}</h2>
-          <div className="settings-header-actions">
-            <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>
-              {t('settings.resetDefaults')}
-            </button>
-            <button type="button" className="btn btn-sm btn-ghost" aria-label={t('settings.close')} onClick={onClose}>
-              ✕
-            </button>
-          </div>
-        </div>
-
-        <div className="settings-body">
           <div className="settings-grid">
             <section className="settings-group settings-group-full">
               <h3>{t('settings.languageGroup')}</h3>
@@ -371,8 +271,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
             </section>
           </div>
-        </div>
-      </aside>
-    </div>
+
+    </BottomDrawer>
   );
 };

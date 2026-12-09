@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AdvancedRunDrawer } from './components/AdvancedRunDrawer';
 import { DataGridSheet } from './components/DataGridSheet';
 import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
@@ -39,22 +40,15 @@ export const App: React.FC = () => {
           isPaused={engine.isPaused}
           elapsedSeconds={engine.elapsedSeconds}
           runMessage={engine.runMessage}
-          draftStatus={engine.draftStatus}
           recovery={engine.recovery}
-          settings={engine.settings}
           advancedOpen={advancedOpen}
           onToggleAdvanced={() => setAdvancedOpen((prev) => !prev)}
-          onUpdateSettings={engine.updateSettings}
           onStartOrResume={() => void engine.startOrResumeRun()}
           onPause={engine.pauseRun}
           onStop={engine.stopRun}
           onTryAnotherTable={() => void engine.tryAnotherTable()}
           onStartPicker={() => void engine.startPicker()}
-          onUpdateField={engine.updateField}
-          onRemoveField={engine.removeField}
-          onSaveDraft={() => void engine.saveDraft()}
           onReopenAndResume={() => void engine.reopenAndResume()}
-          onResumeOnCurrentTab={() => void engine.resumeOnCurrentTab()}
         />
       </div>
 
@@ -84,6 +78,20 @@ export const App: React.FC = () => {
           onCopyAll={() => void engine.copyAll()}
         />
       )}
+
+      <AdvancedRunDrawer
+        open={advancedOpen}
+        onClose={() => setAdvancedOpen(false)}
+        settings={engine.settings}
+        currentPreview={engine.currentPreview}
+        draftFields={engine.draftFields}
+        draftStatus={engine.draftStatus}
+        activeSession={engine.activeSession}
+        onUpdateSettings={engine.updateSettings}
+        onUpdateField={engine.updateField}
+        onRemoveField={engine.removeField}
+        onSaveDraft={() => void engine.saveDraft()}
+      />
 
       <SettingsDrawer
         open={settingsOpen}

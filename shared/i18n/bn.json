@@ -88,7 +88,8 @@
     "resumeOnCurrentTab": "বর্তমান ট্যাবে চালু করুন",
     "tabClosedPaused": "টার্গেট ট্যাব বন্ধ",
     "themeDarkAria": "ডার্ক থিম চালু করুন",
-    "themeLightAria": "লাইট থিম চালু করুন"
+    "themeLightAria": "লাইট থিম চালু করুন",
+    "advancedOptionsTitle": "উন্নত রান অপশন"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -276,5 +277,8 @@
     "extractFailed": "পৃষ্ঠা থেকে ডেটা সংগ্রহ করা যায়নি: {{error}}",
     "clickNextFailed": "Next-এ ক্লিক করা যায়নি: {{error}}",
     "scrollFailed": "স্ক্রল করা যায়নি: {{error}}"
+  },
+  "common": {
+    "close": "বন্ধ করুন"
   }
 }
