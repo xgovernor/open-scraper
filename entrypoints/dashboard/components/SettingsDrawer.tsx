@@ -135,6 +135,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         <div className="settings-header">
+          <div className="settings-header-spacer" aria-hidden="true" />
           <h2>{t('settings.title')}</h2>
           <div className="settings-header-actions">
             <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>

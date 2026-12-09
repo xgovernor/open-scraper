@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
-  ConnectionStatus,
   FieldDef,
   FieldKind,
   SelectionPreview,
@@ -12,8 +11,6 @@ import type { AdvancedSettings, UiCrawlMode } from '../hooks/useScraperEngine';
 
 interface HeroSectionProps {
   activeTab: TargetTab | null;
-  connectionStatus: ConnectionStatus;
-  connectionLabel: string;
   currentPreview: SelectionPreview | null;
   detectedCount: number;
   candidateIndex: number;
@@ -26,16 +23,13 @@ interface HeroSectionProps {
   draftStatus: string;
   settings: AdvancedSettings;
   advancedOpen: boolean;
-  settingsOpen: boolean;
   onToggleAdvanced: () => void;
-  onToggleSettings: () => void;
   onUpdateSettings: (patch: Partial<AdvancedSettings>) => void;
   onStartOrResume: () => void;
   onPause: () => void;
   onStop: () => void;
   onTryAnotherTable: () => void;
   onStartPicker: () => void;
-  onPickNext: () => void;
   onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveField: (fieldId: string) => void;
   onSaveDraft: () => void;
@@ -43,8 +37,6 @@ interface HeroSectionProps {
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
   activeTab,
-  connectionStatus,
-  connectionLabel,
   currentPreview,
   detectedCount,
   candidateIndex,
@@ -57,23 +49,19 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   draftStatus,
   settings,
   advancedOpen,
-  settingsOpen,
   onToggleAdvanced,
-  onToggleSettings,
   onUpdateSettings,
   onStartOrResume,
   onPause,
   onStop,
   onTryAnotherTable,
   onStartPicker,
-  onPickNext,
   onUpdateField,
   onRemoveField,
   onSaveDraft
 }) => {
   const { t } = useTranslation();
   const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
-  const pageUrl = activeTab?.url || t('hero.openHttpPrompt');
 
   const formatElapsed = (seconds: number): string => {
     const s = Math.max(0, seconds);
@@ -82,121 +70,143 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     return t('hero.durationMinutesSeconds', { minutes: mins, seconds: s % 60 });
   };
 
+  const primaryActionLabel = isRunning
+    ? t('hero.pauseAria')
+    : isPaused
+      ? t('hero.resumeAria')
+      : t('hero.startAria');
+
   return (
     <header className="hero">
-      <div className="hero-top">
-        <div className="hero-brand">
-          <span className="eyebrow">{t('app.name')}</span>
-          <span className="hero-url" title={activeTab?.url ?? ''}>
-            {pageUrl}
-          </span>
-        </div>
-        <div className="hero-top-actions">
-          <div className={`pill pill-${connectionStatus}`}>{connectionLabel}</div>
-          <button
-            type="button"
-            className="pill-icon-btn"
-            aria-label={t('hero.settingsAria')}
-            aria-expanded={settingsOpen}
-            title={t('hero.settingsAria')}
-            onClick={onToggleSettings}
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <div className="hero-player-deck">
+        <h1 className="hero-title" title={activeTab ? pageTitle : ''}>
+          {pageTitle}
+        </h1>
 
-      <h1 className="hero-title" title={activeTab ? pageTitle : ''}>
-        {pageTitle}
-      </h1>
-
-      <div className="hero-controls">
-        <div className="control-group">
-          {!isRunning ? (
+        <div className="player-transport">
+          <div className="player-flank player-flank-start">
             <button
               type="button"
-              className="btn btn-primary"
-              disabled={!currentPreview}
-              onClick={onStartOrResume}
+              className="btn btn-secondary btn-hero-flank"
+              disabled={isRunning || detectedCount <= 1}
+              onClick={onTryAnotherTable}
             >
-              {isPaused ? t('hero.resume') : t('hero.startScraping')}
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="14" height="12" rx="2" />
+                <path d="M3 9h14" />
+                <path d="M8 9v7" />
+                <path d="M9 20h9a2 2 0 0 0 2-2V9" />
+              </svg>
+              <span>
+                {detectedCount > 1
+                  ? t('hero.tryAnotherTableCount', { current: candidateIndex + 1, total: detectedCount })
+                  : t('hero.tryAnotherTable')}
+              </span>
             </button>
-          ) : (
-            <>
-              <button type="button" className="btn" onClick={onPause}>
-                {t('hero.pause')}
+          </div>
+
+          <div className="player-center">
+            <div className={`play-ring${isRunning ? ' is-running' : isPaused ? ' is-paused' : ''}`}>
+              <button
+                type="button"
+                className="play-disc-btn"
+                disabled={!isRunning && !currentPreview}
+                aria-label={primaryActionLabel}
+                title={primaryActionLabel}
+                onClick={isRunning ? onPause : onStartOrResume}
+              >
+                {isRunning ? (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="5" width="4" height="14" rx="1.2" />
+                    <rect x="14" y="5" width="4" height="14" rx="1.2" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="26"
+                    height="26"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    style={{ marginInlineStart: '2px' }}
+                    aria-hidden="true"
+                  >
+                    <path d="M7.5 5.25a1 1 0 0 1 1.52-.85l10.25 6.75a1 1 0 0 1 0 1.7L9.02 19.6a1 1 0 0 1-1.52-.85V5.25Z" />
+                  </svg>
+                )}
               </button>
-              <button type="button" className="btn" onClick={onStop}>
-                {t('hero.stop')}
+            </div>
+
+            {isRunning && (
+              <button
+                type="button"
+                className="stop-disc-btn"
+                aria-label={t('hero.stopAria')}
+                title={t('hero.stopAria')}
+                onClick={onStop}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="5" y="5" width="14" height="14" rx="2" />
+                </svg>
               </button>
-            </>
+            )}
+          </div>
+
+          <div className="player-flank player-flank-end">
+            <button
+              id="advanced-toggle-btn"
+              type="button"
+              className="btn btn-ghost btn-hero-flank"
+              aria-expanded={advancedOpen}
+              onClick={onToggleAdvanced}
+            >
+              {t('hero.advancedOptions')}
+            </button>
+          </div>
+        </div>
+
+        <div className="hero-meta">
+          <div className="stats-inline">
+            <span>
+              {t('hero.stats.pages')} <strong>{activeSession?.totals.pagesVisited ?? 0}</strong>
+            </span>
+            <span>
+              {t('hero.stats.rowsSaved')} <strong>{activeSession?.totals.rowsSaved ?? 0}</strong>
+            </span>
+            <span>
+              {t('hero.stats.extracted')} <strong>{activeSession?.totals.rowsExtracted ?? 0}</strong>
+            </span>
+            <span>
+              {t('hero.stats.duplicates')} <strong>{activeSession?.totals.duplicates ?? 0}</strong>
+            </span>
+            <span>
+              {t('hero.stats.time')} <strong>{formatElapsed(elapsedSeconds)}</strong>
+            </span>
+          </div>
+          <p className="hero-message" title={runMessage}>
+            {runMessage}
+          </p>
+          {(!currentPreview || draftFields.length === 0) && activeTab && (
+            <div className="hero-empty-cta">
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={isRunning}
+                onClick={onStartPicker}
+              >
+                {t('hero.pickElement')}
+              </button>
+            </div>
           )}
         </div>
-
-        <div className="control-group">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={isRunning || detectedCount <= 1}
-            onClick={onTryAnotherTable}
-          >
-            {detectedCount > 1
-              ? t('hero.tryAnotherTableCount', { current: candidateIndex + 1, total: detectedCount })
-              : t('hero.tryAnotherTable')}
-          </button>
-          <button type="button" className="btn" disabled={isRunning} onClick={onStartPicker}>
-            {t('hero.pickElement')}
-          </button>
-          <button type="button" className="btn" disabled={isRunning} onClick={onPickNext}>
-            {t('hero.locateNext')}
-          </button>
-        </div>
-
-        <button
-          id="advanced-toggle-btn"
-          type="button"
-          className="btn btn-ghost"
-          aria-expanded={advancedOpen}
-          onClick={onToggleAdvanced}
-        >
-          {t('hero.advancedOptions')}
-        </button>
-      </div>
-
-      <div className="hero-meta">
-        <div className="stats-inline">
-          <span>
-            {t('hero.stats.pages')} <strong>{activeSession?.totals.pagesVisited ?? 0}</strong>
-          </span>
-          <span>
-            {t('hero.stats.rowsSaved')} <strong>{activeSession?.totals.rowsSaved ?? 0}</strong>
-          </span>
-          <span>
-            {t('hero.stats.extracted')} <strong>{activeSession?.totals.rowsExtracted ?? 0}</strong>
-          </span>
-          <span>
-            {t('hero.stats.duplicates')} <strong>{activeSession?.totals.duplicates ?? 0}</strong>
-          </span>
-          <span>
-            {t('hero.stats.time')} <strong>{formatElapsed(elapsedSeconds)}</strong>
-          </span>
-        </div>
-        <p className="hero-message" title={runMessage}>
-          {runMessage}
-        </p>
       </div>
 
       {advancedOpen && (
