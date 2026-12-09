@@ -261,7 +261,7 @@ async function openOrFocusDashboard(): Promise<void> {
   await browser.windows.create({
     url: dashboardUrl,
     type: 'popup',
-    width: 1020,
+    width: 1320,
     height: 760,
     focused: true
   });
