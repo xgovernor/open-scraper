@@ -56,15 +56,15 @@ async function refreshActiveTab(): Promise<void> {
     return;
   }
 
-  renderTab(response.tab);
-  if (!response.tab) {
+  renderTab(response.value.tab);
+  if (!response.value.tab) {
     setStatus('idle', 'No tab');
     showResult('No active tab found. Open a normal web page and click refresh.');
     return;
   }
 
   setStatus('idle', 'Tab ready');
-  showResult({ activeTab: response.tab });
+  showResult({ activeTab: response.value.tab });
 }
 
 async function pingActiveTab(): Promise<void> {
@@ -91,7 +91,7 @@ async function pingActiveTab(): Promise<void> {
   }
 
   setStatus('connected', 'Connected');
-  showResult({ tabId: activeTab.id, result: response.result });
+  showResult({ tabId: activeTab.id, result: response.value.result });
 }
 
 async function openBenchmarkPage(): Promise<void> {
@@ -106,9 +106,12 @@ async function openBenchmarkPage(): Promise<void> {
     return;
   }
 
-  renderTab(response.tab);
+  renderTab(response.value.tab);
   setStatus('idle', 'Tab ready');
-  showResult({ opened: response.tab, note: 'Wait for page load, then click Ping content script.' });
+  showResult({
+    opened: response.value.tab,
+    note: 'Wait for page load, then click Ping content script.'
+  });
 }
 
 refreshBtn.addEventListener('click', () => void refreshActiveTab());

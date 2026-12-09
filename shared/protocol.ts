@@ -16,17 +16,11 @@ export type ContentToBackgroundResponse = {
   pageTitle: string;
 };
 
-export type DashboardGetActiveTabResponse =
-  | { ok: true; tab: TargetTab | null }
-  | { ok: false; error: string };
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-export type DashboardPingTabResponse =
-  | { ok: true; result: PingResult }
-  | { ok: false; error: string };
-
-export type DashboardOpenTabResponse =
-  | { ok: true; tab: TargetTab }
-  | { ok: false; error: string };
+export type DashboardGetActiveTabResponse = Result<{ tab: TargetTab | null }>;
+export type DashboardPingTabResponse = Result<{ result: PingResult }>;
+export type DashboardOpenTabResponse = Result<{ tab: TargetTab }>;
 
 export function isContentPong(value: unknown): value is ContentToBackgroundResponse {
   if (!value || typeof value !== 'object') return false;

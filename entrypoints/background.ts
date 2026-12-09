@@ -9,6 +9,10 @@ import type { TargetTab } from '../shared/types';
 
 const DASHBOARD_PATH = '/dashboard.html';
 
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 async function getActiveTab(): Promise<TargetTab | null> {
   const tabs = await browser.tabs.query({ active: true, currentWindow: true });
   const tab = tabs.find((t) => typeof t.id === 'number' && !!t.url);
@@ -28,15 +32,15 @@ async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
     }
     return {
       ok: true,
-      result: {
-        ok: true,
-        pageUrl: response.pageUrl,
-        pageTitle: response.pageTitle
+      value: {
+        result: {
+          pageUrl: response.pageUrl,
+          pageTitle: response.pageTitle
+        }
       }
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: `Could not reach content script: ${message}` };
+    return { ok: false, error: `Could not reach content script: ${toErrorMessage(error)}` };
   }
 }
 
@@ -64,10 +68,9 @@ export default defineBackground(() => {
       case 'DASHBOARD_GET_ACTIVE_TAB':
         return (async (): Promise<DashboardGetActiveTabResponse> => {
           try {
-            return { ok: true, tab: await getActiveTab() };
+            return { ok: true, value: { tab: await getActiveTab() } };
           } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            return { ok: false, error: msg };
+            return { ok: false, error: toErrorMessage(error) };
           }
         })();
 
@@ -81,10 +84,12 @@ export default defineBackground(() => {
             if (typeof tab.id !== 'number' || !tab.url) {
               return { ok: false, error: 'Browser did not return a tab id' };
             }
-            return { ok: true, tab: { id: tab.id, url: tab.url, title: tab.title || tab.url } };
+            return {
+              ok: true,
+              value: { tab: { id: tab.id, url: tab.url, title: tab.title || tab.url } }
+            };
           } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            return { ok: false, error: msg };
+            return { ok: false, error: toErrorMessage(error) };
           }
         })();
 

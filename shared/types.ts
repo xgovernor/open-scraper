@@ -7,8 +7,6 @@ export interface TargetTab {
 }
 
 export interface PingResult {
-  ok: boolean;
-  pageUrl?: string;
-  pageTitle?: string;
-  message?: string;
+  pageUrl: string;
+  pageTitle: string;
 }
