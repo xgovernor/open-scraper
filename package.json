@@ -22,8 +22,8 @@
     "@wxt-dev/module-react": "^1.2.2",
     "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4",
-    "wxt": "^0.20.6"
+    "vitest": "^3.2.7",
+    "wxt": "^0.21.5"
   },
   "dependencies": {
     "ag-grid-community": "^36.3.0",
