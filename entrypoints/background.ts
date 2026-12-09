@@ -47,29 +47,28 @@ async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
 async function startPicker(tabId: number): Promise<DashboardStartPickerResponse> {
   return await new Promise((resolve) => {
     let done = false;
-    const timeout = setTimeout(() => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: DashboardStartPickerResponse) => {
       if (done) return;
       done = true;
+      if (timeout) clearTimeout(timeout);
       browser.runtime.onMessage.removeListener(listener);
-      resolve({ ok: false, error: 'Picker timed out. Click an item on the page or press Esc, then try again.' });
+      resolve(result);
+    };
+
+    timeout = setTimeout(() => {
+      finish({ ok: false, error: 'Picker timed out. Click an item on the page or press Esc, then try again.' });
     }, 120000);
 
     const listener = (message: unknown) => {
-      if (!isPickerResultMessage(message) || done) return;
-      done = true;
-      clearTimeout(timeout);
-      browser.runtime.onMessage.removeListener(listener);
-      if (message.ok) resolve({ ok: true, value: { preview: message.preview } });
-      else resolve({ ok: false, error: message.error });
+      if (!isPickerResultMessage(message)) return;
+      if (message.ok) finish({ ok: true, value: { preview: message.preview } });
+      else finish({ ok: false, error: message.error });
     };
 
     browser.runtime.onMessage.addListener(listener);
     void browser.tabs.sendMessage(tabId, { type: 'CONTENT_START_PICKER' }).catch((error) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timeout);
-      browser.runtime.onMessage.removeListener(listener);
-      resolve({ ok: false, error: `Could not start picker: ${toErrorMessage(error)}` });
+      finish({ ok: false, error: `Could not start picker: ${toErrorMessage(error)}` });
     });
   });
 }
@@ -133,23 +132,24 @@ export default defineBackground(() => {
       case 'DASHBOARD_START_PICKER':
         return startPicker(message.tabId);
 
-      case 'DASHBOARD_SAVE_DRAFT':
+      case 'DASHBOARD_PREVIEW_SELECTION':
         return (async () => {
           try {
-            return await saveDraft(message.draft);
+            return await browser.tabs.sendMessage(message.tabId, {
+              type: 'CONTENT_PREVIEW_SELECTION',
+              itemSelector: message.itemSelector,
+              fields: message.fields
+            });
           } catch (error) {
-            return { ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse;
+            return { ok: false, error: `Could not preview selection: ${toErrorMessage(error)}` };
           }
         })();
 
+      case 'DASHBOARD_SAVE_DRAFT':
+        return saveDraft(message.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
+
       case 'DASHBOARD_GET_DRAFT':
-        return (async () => {
-          try {
-            return await getDraft();
-          } catch (error) {
-            return { ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse;
-          }
-        })();
+        return getDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse));
 
       default:
         return undefined;

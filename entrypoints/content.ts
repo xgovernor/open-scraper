@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION, type BackgroundToContentMessage, type ContentToBackgroundResponse, type ContentPickerResultMessage } from '../shared/protocol';
-import { buildSelectionPreview } from '../core/extract';
+import { buildSelectionPreview, extractRows } from '../core/extract';
 
 const HOVER_OUTLINE = '2px solid #2f7df6';
 const SELECTED_OUTLINE = '2px solid #1f7a4d';
@@ -9,9 +9,13 @@ let hovered: Element[] = [];
 let selected: Element[] = [];
 let overlay: HTMLDivElement | null = null;
 
+function clearOutlined(items: Element[]) {
+  for (const el of items) (el as HTMLElement).style.outline = '';
+}
+
 function clearHighlights() {
-  for (const el of hovered) (el as HTMLElement).style.outline = '';
-  for (const el of selected) (el as HTMLElement).style.outline = '';
+  clearOutlined(hovered);
+  clearOutlined(selected);
   hovered = [];
   selected = [];
 }
@@ -58,8 +62,13 @@ function onMove(event: MouseEvent) {
   const target = event.target;
   if (!(target instanceof Element)) return;
   if (overlay && target === overlay) return;
-  for (const el of hovered) (el as HTMLElement).style.outline = '';
-  hovered = [target];
+  clearOutlined(hovered);
+  try {
+    const preview = buildSelectionPreview(target, 1);
+    hovered = Array.from(document.querySelectorAll(preview.itemSelector)).slice(0, 60);
+  } catch {
+    hovered = [target];
+  }
   highlight(hovered, HOVER_OUTLINE);
 }
 
@@ -90,7 +99,7 @@ function onClick(event: MouseEvent) {
     stopPicker();
     // keep selected outline briefly visible
     setTimeout(() => {
-      for (const el of selected) (el as HTMLElement).style.outline = '';
+      clearOutlined(selected);
       selected = [];
     }, 1500);
     sendResult({ type: 'CONTENT_PICKER_RESULT', ok: true, preview });
@@ -128,6 +137,27 @@ export default defineContentScript({
       if (message?.type === 'CONTENT_START_PICKER') {
         startPicker();
         return Promise.resolve({ ok: true });
+      }
+      if (message?.type === 'CONTENT_PREVIEW_SELECTION') {
+        try {
+          const { rows, itemCount } = extractRows(document, message.itemSelector, message.fields);
+          return Promise.resolve({
+            ok: true,
+            value: {
+              preview: {
+                itemSelector: message.itemSelector,
+                itemCount,
+                fields: message.fields,
+                rows: rows.slice(0, 10),
+                pageUrl: window.location.href,
+                pageTitle: document.title || window.location.href
+              }
+            }
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          return Promise.resolve({ ok: false, error: msg });
+        }
       }
       return;
     });

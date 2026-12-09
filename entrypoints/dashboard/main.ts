@@ -23,6 +23,7 @@ const pingBtn = mustGet<HTMLButtonElement>('ping-tab');
 const openBenchmarkBtn = mustGet<HTMLButtonElement>('open-benchmark');
 const startPickerBtn = mustGet<HTMLButtonElement>('start-picker');
 const addFieldBtn = mustGet<HTMLButtonElement>('add-field');
+const refreshPreviewBtn = mustGet<HTMLButtonElement>('refresh-preview');
 const saveDraftBtn = mustGet<HTMLButtonElement>('save-draft');
 const selectionSource = mustGet<HTMLElement>('selection-source');
 const selectionSelector = mustGet<HTMLElement>('selection-selector');
@@ -282,6 +283,27 @@ function addField(): void {
   renderPreviewTable();
 }
 
+async function refreshPreview(): Promise<void> {
+  if (!activeTab || !currentPreview) {
+    draftStatus.textContent = 'Pick an item on a connected tab first.';
+    return;
+  }
+  const response = (await browser.runtime.sendMessage({
+    type: 'DASHBOARD_PREVIEW_SELECTION',
+    tabId: activeTab.id,
+    itemSelector: currentPreview.itemSelector,
+    fields: draftFields
+  })) as { ok: boolean; value?: { preview: SelectionPreview }; error?: string };
+  if (!response.ok || !response.value) {
+    draftStatus.textContent = `Preview refresh failed: ${response.error ?? 'unknown error'}`;
+    return;
+  }
+  currentPreview = response.value.preview;
+  selectionCount.textContent = String(currentPreview.itemCount);
+  renderPreviewTable();
+  draftStatus.textContent = 'Preview refreshed from page.';
+}
+
 async function saveDraft(): Promise<void> {
   if (!currentPreview) {
     draftStatus.textContent = 'Pick a repeating item first.';
@@ -309,24 +331,24 @@ async function saveDraft(): Promise<void> {
 async function loadDraft(): Promise<void> {
   const response = (await browser.runtime.sendMessage({ type: 'DASHBOARD_GET_DRAFT' })) as DashboardGetDraftResponse;
   if (!response.ok || !response.value.draft) return;
-  const d = response.value.draft;
+  const draft = response.value.draft;
   currentPreview = {
-    itemSelector: d.itemSelector,
-    itemCount: d.previewRows.length,
-    fields: d.fields,
-    rows: d.previewRows,
-    pageUrl: d.sourceUrl,
-    pageTitle: d.pageTitle
+    itemSelector: draft.itemSelector,
+    itemCount: draft.previewRows.length,
+    fields: draft.fields,
+    rows: draft.previewRows,
+    pageUrl: draft.sourceUrl,
+    pageTitle: draft.pageTitle
   };
-  draftFields = d.fields.map((f) => ({ ...f }));
-  selectionSource.textContent = d.pageTitle || d.sourceUrl;
-  selectionSelector.textContent = d.itemSelector;
-  selectionCount.textContent = String(d.previewRows.length);
-  dedupeKeySelect.value = d.dedupeKeyFieldId ?? '';
+  draftFields = draft.fields.map((f) => ({ ...f }));
+  selectionSource.textContent = draft.pageTitle || draft.sourceUrl;
+  selectionSelector.textContent = draft.itemSelector;
+  selectionCount.textContent = String(draft.previewRows.length);
+  dedupeKeySelect.value = draft.dedupeKeyFieldId ?? '';
   renderFields();
   renderPreviewTable();
-  if (d.dedupeKeyFieldId) dedupeKeySelect.value = d.dedupeKeyFieldId;
-  draftStatus.textContent = `Loaded saved draft (${d.fields.length} fields).`;
+  if (draft.dedupeKeyFieldId) dedupeKeySelect.value = draft.dedupeKeyFieldId;
+  draftStatus.textContent = `Loaded saved draft (${draft.fields.length} fields).`;
   setSessionStatus('ready');
 }
 
@@ -335,6 +357,7 @@ pingBtn.addEventListener('click', () => void pingActiveTab());
 openBenchmarkBtn.addEventListener('click', () => void openBenchmarkPage());
 startPickerBtn.addEventListener('click', () => void startPicker());
 addFieldBtn.addEventListener('click', addField);
+refreshPreviewBtn.addEventListener('click', () => void refreshPreview());
 saveDraftBtn.addEventListener('click', () => void saveDraft());
 
 setSessionStatus('idle');
