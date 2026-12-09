@@ -112,6 +112,8 @@ function buildSession(config: SessionConfig): SessionState {
   };
 }
 
+const TAB_CLOSED_MARKER = '__TAB_CLOSED__';
+
 const BLOCK_REASON_CODES = new Set(['captcha', 'access_denied', 'rate_limit', 'bot_verification', 'login_wall']);
 
 function formatBlockedReason(t: TFunction, reason: string): string {
@@ -119,6 +121,20 @@ function formatBlockedReason(t: TFunction, reason: string): string {
     return t(`blocked.${reason as 'captcha' | 'access_denied' | 'rate_limit' | 'bot_verification' | 'login_wall'}`);
   }
   return reason;
+}
+
+function isTabGoneError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    msg.includes('no tab with id') ||
+    (msg.includes('tab') && (msg.includes('not found') || msg.includes('closed') || msg.includes('was removed'))) ||
+    msg.includes('receiving end does not exist') ||
+    msg.includes('could not establish connection') ||
+    msg.includes('message channel closed') ||
+    msg.includes('message port closed') ||
+    msg.includes('extension context invalidated') ||
+    msg.includes('frame with id') && msg.includes('removed')
+  );
 }
 
 function formatRuntimeError(t: TFunction, raw: string): string {
@@ -150,6 +166,7 @@ export function useScraperEngine() {
     render: (tr) => tr('messages.inspectingPage')
   }));
   const [draftStatusSpec, setDraftStatusSpec] = useState<LabelSpec>(() => ({ render: () => '' }));
+  const [recovery, setRecovery] = useState<{ reason: 'tab-closed'; resumeUrl: string } | null>(null);
 
   const setRunMessage = useCallback((value: string | ((tr: TFunction) => string)) => {
     setRunMessageSpec({
@@ -169,6 +186,8 @@ export function useScraperEngine() {
 
   const activeTabRef = useRef<TargetTab | null>(null);
   const sandboxTabIdRef = useRef<number | null>(null);
+  const runTabIdRef = useRef<number | null>(null);
+  const tabLostRef = useRef(false);
   const currentPreviewRef = useRef<SelectionPreview | null>(null);
   const draftFieldsRef = useRef<FieldDef[]>([]);
   const activeSessionRef = useRef<SessionState | null>(null);
@@ -209,8 +228,8 @@ export function useScraperEngine() {
     }
   }, []);
 
-  const openExtensionSettings = useCallback(async () => {
-    await browser.runtime.sendMessage({ type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' });
+  const applyTheme = useCallback((theme: ExtensionSettings['theme']) => {
+    document.documentElement.dataset.theme = theme;
   }, []);
 
   const updateExtensionSettings = useCallback((patch: Partial<ExtensionSettings>) => {
@@ -218,6 +237,7 @@ export function useScraperEngine() {
       const next: ExtensionSettings = { ...prev, ...patch };
       extensionSettingsRef.current = next;
       if ('language' in patch) setActiveLanguage(next.language);
+      if ('theme' in patch) applyTheme(next.theme);
       void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
       // Sync crawl defaults into current session config if not currently running
       if (!runLoopRef.current) {
@@ -235,13 +255,14 @@ export function useScraperEngine() {
       }
       return next;
     });
-  }, []);
+  }, [applyTheme]);
 
   const resetExtensionSettings = useCallback(() => {
     const next = { ...DEFAULT_EXTENSION_SETTINGS };
     extensionSettingsRef.current = next;
     setExtensionSettings(next);
     setActiveLanguage(next.language);
+    applyTheme(next.theme);
     void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
     if (!runLoopRef.current) {
       setSettings((cur) => {
@@ -255,6 +276,14 @@ export function useScraperEngine() {
         settingsRef.current = updated;
         return updated;
       });
+    }
+  }, [applyTheme]);
+
+  const openExtensionSettings = useCallback(async () => {
+    try {
+      await browser.runtime.sendMessage({ type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' });
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -431,35 +460,64 @@ export function useScraperEngine() {
       await putSession(session);
     }
     if (session.status !== 'paused') return;
-    if (preview && sessionMatchesCurrent(session, preview)) {
-      const cloned: SessionState = { ...session, totals: { ...session.totals } };
-      activeSessionRef.current = cloned;
-      setActiveSession(cloned);
-      nextDnaRef.current = session.config.nextDna;
-      setSettings((prev) => {
-        const next: AdvancedSettings = {
-          ...prev,
-          mode: session.config.mode,
-          sessionName: session.config.name,
-          urlTemplate: session.config.urlTemplate ?? session.config.startUrl,
-          nextSelector: session.config.nextSelector ?? '',
-          delayMs: session.config.config.delayMs,
-          jitterMs: session.config.config.jitterMs,
-          timeoutMs: session.config.config.timeoutMs,
-          maxRetries: session.config.config.maxRetries,
-          maxPages: session.config.config.maxPages > 1 ? session.config.config.maxPages : prev.maxPages,
-          dedupeKeyFieldId: session.config.dedupeKeyFieldId ?? ''
-        };
-        settingsRef.current = next;
-        return next;
-      });
-      const rows = await getSessionRows(session.id, 500);
-      setSessionRows(rows.map((r) => r.data));
+    const matches = Boolean(preview && sessionMatchesCurrent(session, preview));
+    const wasTabClosed = session.lastError === TAB_CLOSED_MARKER;
+    if (!matches && !wasTabClosed) return;
+
+    const cloned: SessionState = { ...session, totals: { ...session.totals } };
+    activeSessionRef.current = cloned;
+    setActiveSession(cloned);
+    nextDnaRef.current = session.config.nextDna;
+    setSettings((prev) => {
+      const next: AdvancedSettings = {
+        ...prev,
+        mode: session.config.mode,
+        sessionName: session.config.name,
+        urlTemplate: session.config.urlTemplate ?? session.config.startUrl,
+        nextSelector: session.config.nextSelector ?? '',
+        delayMs: session.config.config.delayMs,
+        jitterMs: session.config.config.jitterMs,
+        timeoutMs: session.config.config.timeoutMs,
+        maxRetries: session.config.config.maxRetries,
+        maxPages: session.config.config.maxPages > 1 ? session.config.config.maxPages : prev.maxPages,
+        dedupeKeyFieldId: session.config.dedupeKeyFieldId ?? ''
+      };
+      settingsRef.current = next;
+      return next;
+    });
+    const rows = await getSessionRows(session.id, 500);
+    setSessionRows(rows.map((r) => r.data));
+    if (wasTabClosed) {
+      const resumeUrl = session.currentUrl || session.config.startUrl;
+      setRecovery({ reason: 'tab-closed', resumeUrl });
+      setRunMessage((tr) => tr('messages.tabClosedReopenPrompt'));
+    } else {
       setRunMessage((tr) =>
         tr('messages.pausedRunFound', { rows: tr('units.row', { count: session.totals.rowsSaved }) })
       );
     }
   }, [sessionMatchesCurrent, setRunMessage]);
+
+  const ensurePreviewFromSession = useCallback((session: SessionState) => {
+    if (currentPreviewRef.current) return;
+    const restoredPreview: SelectionPreview = {
+      itemSelector: session.config.itemSelector,
+      itemDna: session.config.itemDna,
+      itemCount: session.totals.rowsSaved,
+      fields: session.config.fields.map((f) => ({ ...f })),
+      rows: [],
+      pageUrl: session.currentUrl || session.config.startUrl,
+      pageTitle: session.config.name
+    };
+    currentPreviewRef.current = restoredPreview;
+    setCurrentPreview(restoredPreview);
+    if (draftFieldsRef.current.length === 0 && session.config.fields.length > 0) {
+      const restoredFields = session.config.fields.map((f) => ({ ...f }));
+      draftFieldsRef.current = restoredFields;
+      setDraftFields(restoredFields);
+      setOriginalFields(restoredFields.map((f) => ({ ...f })));
+    }
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -472,6 +530,7 @@ export function useScraperEngine() {
           extensionSettingsRef.current = loaded;
           setExtensionSettings(loaded);
           setActiveLanguage(loaded.language);
+          applyTheme(loaded.theme ?? 'light');
           setSettings((prev) => {
             const next: AdvancedSettings = {
               ...prev,
@@ -508,6 +567,39 @@ export function useScraperEngine() {
       }
     };
   }, [refreshActiveTab, refreshIncognitoAccess, refreshStorageSummary, restorePausedSessionIfMatching]);
+
+  useEffect(() => {
+    const onRemoved = (tabId: number) => {
+      if (sandboxTabIdRef.current === tabId) {
+        sandboxTabIdRef.current = null;
+      }
+      if (runTabIdRef.current === tabId) {
+        tabLostRef.current = true;
+        pauseRequestedRef.current = true;
+        const session = activeSessionRef.current;
+        const resumeUrl = session?.currentUrl || session?.config.startUrl;
+        if (session && (session.status === 'running' || session.status === 'paused')) {
+          session.status = 'paused';
+          session.lastError = TAB_CLOSED_MARKER;
+          session.updatedAt = nowIso();
+          const snapshot = { ...session, totals: { ...session.totals } };
+          activeSessionRef.current = snapshot;
+          setActiveSession(snapshot);
+          void putSession(snapshot);
+          ensurePreviewFromSession(snapshot);
+        }
+        if (resumeUrl) setRecovery({ reason: 'tab-closed', resumeUrl });
+        setRunMessage((tr) =>
+          tr('messages.targetTabClosedPaused', {
+            rows: tr('units.row', { count: activeSessionRef.current?.totals.rowsSaved ?? 0 })
+          })
+        );
+        setConn('error', (tr) => tr('connection.error'));
+      }
+    };
+    browser.tabs.onRemoved.addListener(onRemoved);
+    return () => browser.tabs.onRemoved.removeListener(onRemoved);
+  }, [ensurePreviewFromSession, setConn, setRunMessage]);
 
   const tryAnotherTable = useCallback(async () => {
     if (runLoopRef.current || detectedCandidates.length <= 1 || !activeTabRef.current) return;
@@ -754,6 +846,24 @@ export function useScraperEngine() {
     if (jsonl == null) await clearFile(jsonlName(session));
   };
 
+
+
+  const markPausedForTabClosed = useCallback(async (session: SessionState, error?: unknown) => {
+    const reason = error instanceof Error ? error.message : error ? String(error) : '';
+    session.status = 'paused';
+    session.lastError = TAB_CLOSED_MARKER;
+    session.updatedAt = nowIso();
+    activeSessionRef.current = { ...session, totals: { ...session.totals } };
+    await putSession(activeSessionRef.current);
+    setActiveSession(activeSessionRef.current);
+    ensurePreviewFromSession(session);
+    const resumeUrl = session.currentUrl || session.config.startUrl;
+    setRecovery({ reason: 'tab-closed', resumeUrl });
+    setRunMessage((tr) => tr('messages.tabClosedReopenPrompt'));
+    setConn('error', (tr) => tr('connection.error'));
+    if (reason) console.warn('[openscrape] target tab closed:', reason);
+  }, [ensurePreviewFromSession, setConn, setRunMessage]);
+
   const appendRowsToExports = async (session: SessionState, rows: StoredRow[]) => {
     if (rows.length === 0) return;
     const opts = getExportOptions();
@@ -789,8 +899,20 @@ export function useScraperEngine() {
   const waitForReady = async (tabId: number, timeoutMs: number) => {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      const res = (await browser.runtime.sendMessage({ type: 'DASHBOARD_PING_TAB', tabId })) as DashboardPingTabResponse;
-      if (res.ok) return;
+      if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
+      try {
+        const res = (await browser.runtime.sendMessage({ type: 'DASHBOARD_PING_TAB', tabId })) as DashboardPingTabResponse;
+        if (res.ok) return;
+        if (res.error && isTabGoneError(res.error)) {
+          tabLostRef.current = true;
+          throw new Error(res.error);
+        }
+      } catch (err) {
+        if (isTabGoneError(err) || tabLostRef.current) {
+          tabLostRef.current = true;
+          throw err;
+        }
+      }
       await sleep(400);
     }
     throw new Error(i18nInstance.t('messages.pageTimeout'));
@@ -804,6 +926,16 @@ export function useScraperEngine() {
     })) as DashboardNavigateTabResponse;
     if (!res.ok) throw new Error(res.error);
     if (updateActive) updateTab(res.value.tab);
+  };
+
+  const assertRunTabAlive = async (tabId: number) => {
+    if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
+    try {
+      await browser.tabs.get(tabId);
+    } catch (err) {
+      tabLostRef.current = true;
+      throw err;
+    }
   };
 
   const processExtraction = async (
@@ -847,10 +979,31 @@ export function useScraperEngine() {
     setSessionRows(stored.map((r) => r.data));
   };
 
-  const shouldStop = (): string | null => {
-    if (stopRequestedRef.current) return i18nInstance.t('messages.stoppedByUser');
-    if (pauseRequestedRef.current) return i18nInstance.t('messages.pausedByUser');
+  const shouldStop = (): 'stop' | 'pause' | 'tab-lost' | null => {
+    if (tabLostRef.current) return 'tab-lost';
+    if (stopRequestedRef.current) return 'stop';
+    if (pauseRequestedRef.current) return 'pause';
     return null;
+  };
+
+  const interruptibleSleep = async (ms: number) => {
+    const end = Date.now() + Math.max(0, ms);
+    while (Date.now() < end) {
+      if (shouldStop()) return;
+      await sleep(Math.min(250, end - Date.now()));
+    }
+  };
+
+  const handleInterrupt = async (session: SessionState, interrupt: 'stop' | 'pause' | 'tab-lost') => {
+    if (interrupt === 'tab-lost') {
+      await markPausedForTabClosed(session);
+      return;
+    }
+    const paused = interrupt === 'pause';
+    session.status = paused ? 'paused' : 'stopped';
+    session.lastError = i18nInstance.t(paused ? 'messages.pausedByUser' : 'messages.stoppedByUser');
+    await persistSession(session);
+    setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
   };
 
   const extractWithRetry = async (
@@ -860,11 +1013,16 @@ export function useScraperEngine() {
     let attempt = 0;
     while (true) {
       try {
+        await assertRunTabAlive(tabId);
         await waitForReady(tabId, session.config.config.timeoutMs);
         const res = await extractCurrentPage(tabId, session.config.itemSelector, session.config.fields, session.config.itemDna);
         if (!res.ok) throw new Error(res.error);
         return res.value;
       } catch (error) {
+        if (tabLostRef.current || isTabGoneError(error)) {
+          tabLostRef.current = true;
+          throw error;
+        }
         attempt++;
         const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
         session.lastError = i18nInstance.t('messages.attemptFailed', {
@@ -874,7 +1032,8 @@ export function useScraperEngine() {
         });
         await persistSession(session);
         if (attempt > session.config.config.maxRetries) throw error;
-        await sleep(session.config.config.delayMs + attempt * 500);
+        await interruptibleSleep(session.config.config.delayMs + attempt * 500);
+        if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
       }
     }
   };
@@ -885,11 +1044,7 @@ export function useScraperEngine() {
     for (let i = startIndex; i < urls.length; i++) {
       const interrupt = shouldStop();
       if (interrupt) {
-        const paused = pauseRequestedRef.current;
-        session.status = paused ? 'paused' : 'stopped';
-        session.lastError = interrupt;
-        await persistSession(session);
-        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
+        await handleInterrupt(session, interrupt);
         return;
       }
       if (session.totals.pagesVisited >= session.config.config.maxPages) {
@@ -912,6 +1067,7 @@ export function useScraperEngine() {
           if (!(i === 0 && initialTabUrl === url)) {
             await navigateTo(tabId, url, !isSandbox);
           }
+          await assertRunTabAlive(tabId);
           await waitForReady(tabId, session.config.config.timeoutMs);
           const extractionRes = await extractCurrentPage(
             tabId,
@@ -936,6 +1092,10 @@ export function useScraperEngine() {
           await checkpoint(session, i + 1, extractionRes.value.extraction.url);
           success = true;
         } catch (error) {
+          if (tabLostRef.current || isTabGoneError(error)) {
+            tabLostRef.current = true;
+            throw error;
+          }
           attempt++;
           const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
           session.lastError = i18nInstance.t('messages.attemptFailed', {
@@ -950,12 +1110,13 @@ export function useScraperEngine() {
             setRunMessage(session.lastError);
             return;
           }
-          await sleep(session.config.config.delayMs + attempt * 500);
+          await interruptibleSleep(session.config.config.delayMs + attempt * 500);
+          if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
         }
       }
       if (i + 1 < urls.length && session.totals.pagesVisited < session.config.config.maxPages) {
         const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
-        await sleep(session.config.config.delayMs + jitter);
+        await interruptibleSleep(session.config.config.delayMs + jitter);
       }
     }
     session.status = 'done';
@@ -975,11 +1136,7 @@ export function useScraperEngine() {
     while (session.totals.pagesVisited < session.config.config.maxPages) {
       const interrupt = shouldStop();
       if (interrupt) {
-        const paused = pauseRequestedRef.current;
-        session.status = paused ? 'paused' : 'stopped';
-        session.lastError = interrupt;
-        await persistSession(session);
-        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
+        await handleInterrupt(session, interrupt);
         return;
       }
       const curPage = pageIndex + 1;
@@ -1027,11 +1184,7 @@ export function useScraperEngine() {
 
       const interruptBeforeNext = shouldStop();
       if (interruptBeforeNext) {
-        const paused = pauseRequestedRef.current;
-        session.status = paused ? 'paused' : 'stopped';
-        session.lastError = interruptBeforeNext;
-        await persistSession(session);
-        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
+        await handleInterrupt(session, interruptBeforeNext);
         return;
       }
 
@@ -1044,7 +1197,10 @@ export function useScraperEngine() {
         itemDna: session.config.itemDna,
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
-      if (!nextRes.ok) throw new Error(nextRes.error);
+      if (!nextRes.ok) {
+        if (isTabGoneError(nextRes.error) || tabLostRef.current) throw new Error(nextRes.error);
+        throw new Error(nextRes.error);
+      }
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         const rawBlocked = nextRes.value.blocked;
         session.status = 'error';
@@ -1069,7 +1225,7 @@ export function useScraperEngine() {
       }
       pageIndex++;
       const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
-      await sleep(session.config.config.delayMs + jitter);
+      await interruptibleSleep(session.config.config.delayMs + jitter);
     }
     session.status = 'done';
     session.finishedAt = nowIso();
@@ -1083,11 +1239,7 @@ export function useScraperEngine() {
     while (session.totals.pagesVisited < session.config.config.maxPages) {
       const interrupt = shouldStop();
       if (interrupt) {
-        const paused = pauseRequestedRef.current;
-        session.status = paused ? 'paused' : 'stopped';
-        session.lastError = interrupt;
-        await persistSession(session);
-        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
+        await handleInterrupt(session, interrupt);
         return;
       }
       const batch = pageIndex + 1;
@@ -1125,7 +1277,10 @@ export function useScraperEngine() {
         itemDna: session.config.itemDna,
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
-      if (!nextRes.ok) throw new Error(nextRes.error);
+      if (!nextRes.ok) {
+        if (isTabGoneError(nextRes.error) || tabLostRef.current) throw new Error(nextRes.error);
+        throw new Error(nextRes.error);
+      }
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
         const rawBlocked = nextRes.value.blocked;
         session.status = 'error';
@@ -1139,7 +1294,7 @@ export function useScraperEngine() {
       if (!nextRes.value.changed) stagnantRounds++;
       pageIndex++;
       const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
-      await sleep(session.config.config.delayMs + jitter);
+      await interruptibleSleep(session.config.config.delayMs + jitter);
     }
     session.status = 'done';
     session.finishedAt = nowIso();
@@ -1188,40 +1343,84 @@ export function useScraperEngine() {
     return config;
   };
 
-  const startOrResumeRun = useCallback(async () => {
+  const startOrResumeRun = useCallback(async (override?: { tabId?: number; initialUrl?: string; forceResume?: boolean } | unknown) => {
+    const opts = override && typeof override === 'object' && ('tabId' in override || 'initialUrl' in override || 'forceResume' in override)
+      ? (override as { tabId?: number; initialUrl?: string; forceResume?: boolean })
+      : undefined;
     if (runLoopRef.current) {
       setRunMessage((tr) => tr('messages.runInProgress'));
       return;
     }
-    if (!activeTabRef.current) await refreshActiveTab();
+
+    const existingSession = activeSessionRef.current;
+    const wantsResumeExisting =
+      !!existingSession &&
+      existingSession.status === 'paused' &&
+      (opts?.forceResume || existingSession.lastError === TAB_CLOSED_MARKER);
+    const savedSessionFields = wantsResumeExisting ? existingSession!.config.fields.map((f) => ({ ...f })) : null;
+    const savedPreview = wantsResumeExisting ? currentPreviewRef.current : null;
+
+    if (!opts?.tabId) {
+      await refreshActiveTab();
+    }
     const tab = activeTabRef.current;
-    if (!tab) {
+    if (!tab && !opts?.tabId) {
       setRunMessage((tr) => tr('messages.openHttpTabFirst'));
       return;
     }
 
     pauseRequestedRef.current = false;
     stopRequestedRef.current = false;
+    tabLostRef.current = false;
+    setRecovery(null);
 
     let session = activeSessionRef.current;
-    if (session && session.status === 'paused' && sessionMatchesCurrent(session, currentPreviewRef.current)) {
-      session.config.fields = draftFieldsRef.current.map((f) => ({ ...f }));
+    const tabClosedPaused = session?.lastError === TAB_CLOSED_MARKER;
+    const canResume =
+      !!session &&
+      session.status === 'paused' &&
+      (opts?.forceResume || tabClosedPaused || sessionMatchesCurrent(session, currentPreviewRef.current));
+    if (canResume && session) {
+      if (draftFieldsRef.current.length > 0) {
+        session.config.fields = draftFieldsRef.current.map((f) => ({ ...f }));
+      } else if (session.config.fields.length > 0) {
+        const restoredFields = session.config.fields.map((f) => ({ ...f }));
+        draftFieldsRef.current = restoredFields;
+        setDraftFields(restoredFields);
+        setOriginalFields(restoredFields.map((f) => ({ ...f })));
+      }
+      if (!currentPreviewRef.current) {
+        const restoredPreview: SelectionPreview = {
+          itemSelector: session.config.itemSelector,
+          itemDna: session.config.itemDna,
+          itemCount: session.totals.rowsSaved,
+          fields: session.config.fields.map((f) => ({ ...f })),
+          rows: [],
+          pageUrl: session.currentUrl || session.config.startUrl,
+          pageTitle: session.config.name
+        };
+        currentPreviewRef.current = restoredPreview;
+        setCurrentPreview(restoredPreview);
+      }
       await ensureExportFiles(session);
       await loadSeenKeys(session.id);
     } else {
       const config = getConfigFromUi();
       if (!config) return;
+      setRecovery(null);
       session = buildSession(config);
       setSessionRows([]);
       await ensureExportFiles(session);
       await loadSeenKeys(session.id);
     }
 
-    let runTabId = tab.id;
-    let initialRunUrl = tab.url;
-    const useSandbox = extensionSettingsRef.current.sandboxIncognito && !tab.incognito;
+    let runTabId = opts?.tabId ?? tab!.id;
+    let initialRunUrl = opts?.initialUrl ?? tab?.url ?? session.config.startUrl;
+    const isIncognitoTab = Boolean(tab?.incognito) || (opts?.tabId != null && sandboxTabIdRef.current === opts.tabId);
+    const useSandbox = (!opts?.tabId && extensionSettingsRef.current.sandboxIncognito && !(tab?.incognito))
+      || (opts?.tabId != null && sandboxTabIdRef.current === opts.tabId);
 
-    if (useSandbox) {
+    if (useSandbox && opts?.tabId == null) {
       if (sandboxTabIdRef.current !== null) {
         runTabId = sandboxTabIdRef.current;
       } else {
@@ -1246,12 +1445,14 @@ export function useScraperEngine() {
     session.status = 'running';
     session.startedAt = session.startedAt ?? nowIso();
     session.lastError = undefined;
+    setRecovery(null);
     await persistSession(session);
     setRunMessage((tr) => tr(useSandbox ? 'messages.scrapingIncognito' : 'messages.scrapingStarted'));
     setConn('connecting', (tr) => tr(useSandbox ? 'connection.incognito' : 'connection.scraping'));
 
     setIsRunning(true);
     setElapsedSeconds(0);
+    runTabIdRef.current = runTabId;
     const startedAtMs = Date.now();
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
     elapsedTimerRef.current = setInterval(() => {
@@ -1264,24 +1465,34 @@ export function useScraperEngine() {
         else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
         else await runInfiniteScroll(session, runTabId);
       } catch (error) {
-        const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
-        session.status = 'error';
-        session.lastError = msg;
-        await persistSession(session);
-        setRunMessage((tr) => tr('messages.runFailed', { error: msg }));
-        setConn('error', (tr) => tr('connection.error'));
+        if (tabLostRef.current || isTabGoneError(error)) {
+          tabLostRef.current = true;
+          await markPausedForTabClosed(session, error);
+        } else {
+          const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
+          session.status = 'error';
+          session.lastError = msg;
+          await persistSession(session);
+          setRunMessage((tr) => tr('messages.runFailed', { error: msg }));
+          setConn('error', (tr) => tr('connection.error'));
+        }
       } finally {
         if (elapsedTimerRef.current) {
           clearInterval(elapsedTimerRef.current);
           elapsedTimerRef.current = undefined;
         }
         if (useSandbox && sandboxTabIdRef.current !== null && session.status !== 'paused') {
-          await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current });
+          await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current }).catch(() => {});
           sandboxTabIdRef.current = null;
         }
+        runTabIdRef.current = null;
         runLoopRef.current = null;
         setIsRunning(false);
-        if (session.status !== 'error') setConn('connected', (tr) => tr('connection.ready'));
+        if (session.status === 'paused' && tabLostRef.current) {
+          // recovery UI already set
+        } else if (session.status !== 'error') {
+          setConn('connected', (tr) => tr('connection.ready'));
+        }
         const stored = await getSessionRows(session.id, 500);
         setSessionRows(stored.map((r) => r.data));
         await refreshStorageSummary();
@@ -1290,7 +1501,7 @@ export function useScraperEngine() {
 
     runLoopRef.current = loop;
     await loop;
-  }, [persistSession, refreshActiveTab, sessionMatchesCurrent, setConn, setRunMessage]);
+  }, [markPausedForTabClosed, persistSession, refreshActiveTab, sessionMatchesCurrent, setConn, setRunMessage]);
 
   const pauseRun = useCallback(() => {
     if (!activeSessionRef.current || activeSessionRef.current.status !== 'running') {
@@ -1309,6 +1520,49 @@ export function useScraperEngine() {
     stopRequestedRef.current = true;
     setRunMessage((tr) => tr('messages.stoppingAfterPage'));
   }, [setRunMessage]);
+
+  const reopenAndResume = useCallback(async () => {
+    const session = activeSessionRef.current;
+    if (!session || session.status !== 'paused' || isRunning) return;
+    const resumeUrl = recovery?.resumeUrl || session.currentUrl || session.config.startUrl;
+    const useSandbox = extensionSettingsRef.current.sandboxIncognito;
+    setRunMessage((tr) => tr('messages.reopeningTab'));
+    const res = (await browser.runtime.sendMessage(
+      useSandbox
+        ? { type: 'DASHBOARD_OPEN_SANDBOX_TAB', url: resumeUrl }
+        : { type: 'DASHBOARD_OPEN_TAB', url: resumeUrl }
+    )) as DashboardOpenTabResponse;
+    if (!res.ok) {
+      setRunMessage((tr) => tr('messages.couldNotReopen', { error: res.error }));
+      return;
+    }
+    const reopened = res.value.tab;
+    if (useSandbox) sandboxTabIdRef.current = reopened.id;
+    updateTab(reopened);
+    setConn('connected', (tr) => tr('connection.ready'));
+    await startOrResumeRun({ tabId: reopened.id, initialUrl: reopened.url, forceResume: true });
+  }, [isRunning, recovery?.resumeUrl, startOrResumeRun, updateTab, setConn, setRunMessage]);
+
+  const resumeOnCurrentTab = useCallback(async () => {
+    const session = activeSessionRef.current;
+    if (!session || session.status !== 'paused' || isRunning) return;
+    await refreshActiveTab();
+    const tab = activeTabRef.current;
+    if (!tab) {
+      setRunMessage((tr) => tr('messages.openHttpTabFirst'));
+      return;
+    }
+    // Keep extracted rows/dedupe; resume loop will use this tab and update session URL.
+    if (tab.url) {
+      session.currentUrl = tab.url;
+      activeSessionRef.current = { ...session, totals: { ...session.totals } };
+      setActiveSession(activeSessionRef.current);
+      await putSession(activeSessionRef.current);
+    }
+    setRecovery(null);
+    setRunMessage((tr) => tr('messages.resumedOnCurrentTab'));
+    await startOrResumeRun({ tabId: tab.id, initialUrl: tab.url, forceResume: true });
+  }, [isRunning, refreshActiveTab, startOrResumeRun, setRunMessage]);
 
   const getExportPayload = useCallback(async (): Promise<{
     rows: StoredRow[];
@@ -1439,38 +1693,40 @@ export function useScraperEngine() {
   return {
     activeTab,
     connectionStatus,
-    connectionLabel,
+    connectionLabel: connectionSpec.render(t),
     detectedCandidates,
     candidateIndex,
     currentPreview,
     draftFields,
     columnsRevision,
     activeSession,
+    sessionRows,
+    isRunning,
+    runMessage: runMessageSpec.render(t),
+    elapsedSeconds,
+    recovery,
+    isPaused: !isRunning && activeSession?.status === 'paused',
+    settings,
+    draftStatus: draftStatusSpec.render(t),
+    extensionSettings,
+    incognitoAllowed,
+    storageSummary,
+
     displayRows,
     totalCount,
     showingCollected,
-    isRunning,
-    isPaused,
-    elapsedSeconds,
-    runMessage,
-    draftStatus,
-    settings,
-    updateSettings,
-    extensionSettings,
-    incognitoAllowed,
+
+    refreshStorageSummary,
     refreshIncognitoAccess,
-    openExtensionSettings,
+    updateSettings,
     updateExtensionSettings,
     resetExtensionSettings,
-    storageSummary,
-    refreshStorageSummary,
     clearHistory,
+    openExtensionSettings,
+    toggleTheme: () => updateExtensionSettings({ theme: extensionSettingsRef.current.theme === 'dark' ? 'light' : 'dark' }),
     tryAnotherTable,
     startPicker,
     pickNextButton,
-    startOrResumeRun,
-    pauseRun,
-    stopRun,
     renameField,
     updateField,
     removeField,
@@ -1478,6 +1734,11 @@ export function useScraperEngine() {
     resetColumns,
     refreshPreview,
     saveDraft,
+    startOrResumeRun,
+    pauseRun,
+    stopRun,
+    reopenAndResume,
+    resumeOnCurrentTab,
     exportCsv,
     exportXlsx,
     exportJsonl,

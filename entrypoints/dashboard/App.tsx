@@ -18,12 +18,14 @@ export const App: React.FC = () => {
           activeTab={engine.activeTab}
           connectionStatus={engine.connectionStatus}
           connectionLabel={engine.connectionLabel}
+          theme={engine.extensionSettings.theme ?? 'light'}
           settingsOpen={settingsOpen}
           onToggleSettings={() => {
             void engine.refreshStorageSummary();
             void engine.refreshIncognitoAccess();
             setSettingsOpen((prev) => !prev);
           }}
+          onToggleTheme={engine.toggleTheme}
         />
 
         <HeroSection
@@ -38,6 +40,7 @@ export const App: React.FC = () => {
           elapsedSeconds={engine.elapsedSeconds}
           runMessage={engine.runMessage}
           draftStatus={engine.draftStatus}
+          recovery={engine.recovery}
           settings={engine.settings}
           advancedOpen={advancedOpen}
           onToggleAdvanced={() => setAdvancedOpen((prev) => !prev)}
@@ -50,11 +53,14 @@ export const App: React.FC = () => {
           onUpdateField={engine.updateField}
           onRemoveField={engine.removeField}
           onSaveDraft={() => void engine.saveDraft()}
+          onReopenAndResume={() => void engine.reopenAndResume()}
+          onResumeOnCurrentTab={() => void engine.resumeOnCurrentTab()}
         />
       </div>
 
       {hasPreviewData && (
         <DataGridSheet
+          themeMode={engine.extensionSettings.theme ?? 'light'}
           hasActiveTab={Boolean(engine.activeTab)}
           currentPreview={engine.currentPreview}
           draftFields={engine.draftFields}

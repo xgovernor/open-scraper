@@ -6,7 +6,7 @@ import type { FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/typ
 import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
 
-const excelQuartzTheme = themeQuartz.withParams({
+const excelQuartzLightTheme = themeQuartz.withParams({
   spacing: 5,
   fontSize: 12.5,
   headerHeight: 34,
@@ -22,6 +22,27 @@ const excelQuartzTheme = themeQuartz.withParams({
   headerColumnBorder: { style: 'solid', width: 1, color: '#c8d2cc' },
   wrapperBorder: false,
   wrapperBorderRadius: 0
+});
+
+const excelQuartzDarkTheme = themeQuartz.withParams({
+  spacing: 5,
+  fontSize: 12.5,
+  headerHeight: 34,
+  rowHeight: 30,
+  backgroundColor: '#18211d',
+  foregroundColor: '#e6efea',
+  headerBackgroundColor: '#1e2a26',
+  headerTextColor: '#e6efea',
+  oddRowBackgroundColor: '#18211d',
+  rowHoverColor: '#22302b',
+  borderColor: '#33423c',
+  rowBorder: { style: 'solid', width: 1, color: '#33423c' },
+  columnBorder: { style: 'solid', width: 1, color: '#33423c' },
+  headerRowBorder: { style: 'solid', width: 1, color: '#3a4a44' },
+  headerColumnBorder: { style: 'solid', width: 1, color: '#3a4a44' },
+  wrapperBorder: false,
+  wrapperBorderRadius: 0,
+  chromeBackgroundColor: '#18211d'
 });
 
 interface AddColumnHeaderParams {
@@ -47,6 +68,7 @@ const AddColumnHeader: React.FC<AddColumnHeaderParams> = ({ onAddColumn }) => {
 };
 
 interface DataGridSheetProps {
+  themeMode: 'light' | 'dark';
   hasActiveTab: boolean;
   currentPreview: SelectionPreview | null;
   draftFields: FieldDef[];
@@ -71,6 +93,7 @@ interface DataGridSheetProps {
 }
 
 export const DataGridSheet: React.FC<DataGridSheetProps> = ({
+  themeMode,
   hasActiveTab,
   currentPreview,
   draftFields,
@@ -394,7 +417,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <div className="ag-grid-full-wrap">
           <div className="ag-grid-inner">
             <AgGridReact<ScrapedRow>
-              theme={excelQuartzTheme}
+              theme={themeMode === 'dark' ? excelQuartzDarkTheme : excelQuartzLightTheme}
               rowData={rows}
               columnDefs={columnDefs}
               defaultColDef={defaultColDef}

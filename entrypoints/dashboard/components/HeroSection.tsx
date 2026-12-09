@@ -21,6 +21,7 @@ interface HeroSectionProps {
   elapsedSeconds: number;
   runMessage: string;
   draftStatus: string;
+  recovery: { reason: 'tab-closed'; resumeUrl: string } | null;
   settings: AdvancedSettings;
   advancedOpen: boolean;
   onToggleAdvanced: () => void;
@@ -33,6 +34,8 @@ interface HeroSectionProps {
   onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveField: (fieldId: string) => void;
   onSaveDraft: () => void;
+  onReopenAndResume: () => void;
+  onResumeOnCurrentTab: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
@@ -47,6 +50,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   elapsedSeconds,
   runMessage,
   draftStatus,
+  recovery,
   settings,
   advancedOpen,
   onToggleAdvanced,
@@ -58,7 +62,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onStartPicker,
   onUpdateField,
   onRemoveField,
-  onSaveDraft
+  onSaveDraft,
+  onReopenAndResume,
+  onResumeOnCurrentTab
 }) => {
   const { t } = useTranslation();
   const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
@@ -194,6 +200,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           <p className="hero-message" title={runMessage}>
             {runMessage}
           </p>
+          {recovery && (
+            <div className="hero-recovery-actions" role="alert">
+              <button type="button" className="btn btn-sm btn-primary" disabled={isRunning} onClick={onReopenAndResume}>
+                {t('hero.reopenAndResume')}
+              </button>
+              <button type="button" className="btn btn-sm btn-secondary" disabled={isRunning} onClick={onResumeOnCurrentTab}>
+                {t('hero.resumeOnCurrentTab')}
+              </button>
+            </div>
+          )}
           {(!currentPreview || draftFields.length === 0) && activeTab && (
             <div className="hero-empty-cta">
               <button

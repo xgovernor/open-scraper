@@ -99,20 +99,31 @@ async function getActiveTab(): Promise<TargetTab | null> {
 }
 
 async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<void> {
-  const tab = await browser.tabs.get(tabId);
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  if (!tab) throw new Error(`No tab with id: ${tabId}`);
   if (tab.status === 'complete') return;
-  await new Promise<void>((resolve) => {
-    const timeout = setTimeout(() => {
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
       browser.tabs.onUpdated.removeListener(listener);
+      browser.tabs.onRemoved.removeListener(removedListener);
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
       resolve();
     }, timeoutMs);
     const listener = (id: number, info: { status?: string }) => {
       if (id !== tabId || info.status !== 'complete') return;
-      clearTimeout(timeout);
-      browser.tabs.onUpdated.removeListener(listener);
+      cleanup();
       resolve();
     };
+    const removedListener = (id: number) => {
+      if (id !== tabId) return;
+      cleanup();
+      reject(new Error(`No tab with id: ${tabId}`));
+    };
     browser.tabs.onUpdated.addListener(listener);
+    browser.tabs.onRemoved.addListener(removedListener);
   });
 }
 
@@ -278,6 +289,11 @@ function isChannelClosedError(msg: string): boolean {
   );
 }
 
+function isTabGoneMessage(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return lower.includes('no tab with id') || (lower.includes('tab') && lower.includes('not found'));
+}
+
 async function clickNextInTab(
   tabId: number,
   nextSelector: string,
@@ -295,6 +311,7 @@ async function clickNextInTab(
   let navigationObserved = false;
   let navigationCompleted = false;
 
+  let tabClosed = false;
   const navListener = (id: number, info: { status?: string; url?: string }) => {
     if (id !== tabId) return;
     if (info.status === 'loading' || (info.url && info.url !== beforeTab.url)) {
@@ -305,7 +322,12 @@ async function clickNextInTab(
       navigationCompleted = true;
     }
   };
+  const removedListener = (id: number) => {
+    if (id !== tabId) return;
+    tabClosed = true;
+  };
   browser.tabs.onUpdated.addListener(navListener);
+  browser.tabs.onRemoved.addListener(removedListener);
 
   try {
     try {
@@ -321,6 +343,9 @@ async function clickNextInTab(
       if (!clickRes.value.changed) return clickRes;
     } catch (error) {
       const msg = toErrorMessage(error);
+      if (isTabGoneMessage(msg)) {
+        return { ok: false, error: msg };
+      }
       if (!isChannelClosedError(msg)) {
         return { ok: false, error: await bgT('background.clickNextFailed', { error: msg }) };
       }
@@ -338,6 +363,7 @@ async function clickNextInTab(
 
     const started = Date.now();
     while (Date.now() - started < timeoutMs) {
+      if (tabClosed) throw new Error(`No tab with id: ${tabId}`);
       if (navigationObserved) {
         if (!navigationCompleted) await waitForTabComplete(tabId, timeoutMs);
         const afterTab = await browser.tabs.get(tabId);
@@ -359,7 +385,9 @@ async function clickNextInTab(
           return { ok: true, value: { changed: true, url: snap.url } };
         }
       } catch (error) {
-        if (navigationObserved || isChannelClosedError(toErrorMessage(error))) {
+        const msg = toErrorMessage(error);
+        if (tabClosed || isTabGoneMessage(msg)) throw new Error(`No tab with id: ${tabId}`);
+        if (navigationObserved || isChannelClosedError(msg)) {
           await waitForTabComplete(tabId, timeoutMs);
           const afterTab = await browser.tabs.get(tabId);
           return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
@@ -371,6 +399,7 @@ async function clickNextInTab(
     return { ok: true, value: { changed: false, url: before.url } };
   } finally {
     browser.tabs.onUpdated.removeListener(navListener);
+    browser.tabs.onRemoved.removeListener(removedListener);
   }
 }
 

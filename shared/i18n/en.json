@@ -83,7 +83,12 @@
       "removeColumn": "Remove column",
       "saveDraft": "Save draft",
       "lastCheckpoint": "Last checkpoint: {{time}}"
-    }
+    },
+    "reopenAndResume": "Reopen & resume",
+    "resumeOnCurrentTab": "Resume on current tab",
+    "tabClosedPaused": "Target tab closed",
+    "themeDarkAria": "Switch to dark theme",
+    "themeLightAria": "Switch to light theme"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -245,7 +250,15 @@
     "exportedJsonl": "Exported JSONL ({{rows}}).",
     "exportedExcel": "Exported Excel (.xls) ({{rows}}).",
     "copiedRows": "Copied {{rows}} to clipboard.",
-    "invalidUrlRange": "Invalid URL range"
+    "invalidUrlRange": "Invalid URL range",
+    "targetTabClosedPaused": "Target tab was closed. Scraping paused with {rows} saved.",
+    "targetTabClosed": "Target tab was closed.",
+    "tabClosedReopenPrompt": "Target tab was closed. Reopen it or switch to the current tab to resume.",
+    "reopenAndResume": "Reopen & resume",
+    "resumeOnCurrentTab": "Resume on current tab",
+    "reopeningTab": "Reopening target tab...",
+    "couldNotReopen": "Could not reopen target tab: {error}",
+    "resumedOnCurrentTab": "Resumed on current tab."
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

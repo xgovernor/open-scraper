@@ -83,7 +83,12 @@
       "removeColumn": "কলাম সরান",
       "saveDraft": "খসড়া সংরক্ষণ",
       "lastCheckpoint": "সর্বশেষ চেকপয়েন্ট: {{time}}"
-    }
+    },
+    "reopenAndResume": "আবার খুলে চালু করুন",
+    "resumeOnCurrentTab": "বর্তমান ট্যাবে চালু করুন",
+    "tabClosedPaused": "টার্গেট ট্যাব বন্ধ",
+    "themeDarkAria": "ডার্ক থিম চালু করুন",
+    "themeLightAria": "লাইট থিম চালু করুন"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -245,7 +250,15 @@
     "exportedJsonl": "JSONL এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "exportedExcel": "Excel (.xls) এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "copiedRows": "{{rows}} ক্লিপবোর্ডে কপি করা হয়েছে।",
-    "invalidUrlRange": "অবৈধ URL পরিসীমা"
+    "invalidUrlRange": "অবৈধ URL পরিসীমা",
+    "targetTabClosedPaused": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। {rows} সেভ রেখে স্ক্র্যাপিং বিরতি দেওয়া হয়েছে।",
+    "targetTabClosed": "টার্গেট ট্যাব বন্ধ হয়ে গেছে।",
+    "tabClosedReopenPrompt": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। পুনরায় চালু করতে এটি আবার খুলুন বা বর্তমান ট্যাবে যান।",
+    "reopenAndResume": "আবার খুলে চালু করুন",
+    "resumeOnCurrentTab": "বর্তমান ট্যাবে চালু করুন",
+    "reopeningTab": "টার্গেট ট্যাব আবার খোলা হচ্ছে...",
+    "couldNotReopen": "টার্গেট ট্যাব আবার খোলা যায়নি: {error}",
+    "resumedOnCurrentTab": "বর্তমান ট্যাবে পুনরায় চালু হয়েছে।"
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",

@@ -6,16 +6,20 @@ interface NavbarProps {
   activeTab: TargetTab | null;
   connectionStatus: ConnectionStatus;
   connectionLabel: string;
+  theme: 'light' | 'dark';
   settingsOpen: boolean;
   onToggleSettings: () => void;
+  onToggleTheme: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   connectionStatus,
   connectionLabel,
+  theme,
   settingsOpen,
-  onToggleSettings
+  onToggleSettings,
+  onToggleTheme
 }) => {
   const { t } = useTranslation();
   const pageUrl = activeTab?.url || t('hero.openHttpPrompt');
@@ -30,6 +34,24 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
       <div className="navbar-actions">
         <div className={`pill pill-${connectionStatus}`}>{connectionLabel}</div>
+        <button
+          type="button"
+          className="pill-icon-btn"
+          aria-label={theme === 'dark' ? t('hero.themeLightAria') : t('hero.themeDarkAria')}
+          title={theme === 'dark' ? t('hero.themeLightAria') : t('hero.themeDarkAria')}
+          onClick={onToggleTheme}
+        >
+          {theme === 'dark' ? (
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2.5M12 19.5V22M4.22 4.22l1.77 1.77M17.01 17.01l1.77 1.77M2 12h2.5M19.5 12H22M4.22 19.78l1.77-1.77M17.01 6.99l1.77-1.77" />
+            </svg>
+          ) : (
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3c.2 0 .4 0 .6.02A7 7 0 0 0 21 12.17c0 .21.01.41 0 .62Z" />
+            </svg>
+          )}
+        </button>
         <button
           type="button"
           className="pill-icon-btn"

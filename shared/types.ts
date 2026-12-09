@@ -158,6 +158,7 @@ export interface PageExtraction {
 export type CsvDelimiter = ',' | ';' | '\t';
 export type SupportedLocale = 'en' | 'bn';
 export type LanguageSetting = 'auto' | SupportedLocale;
+export type ThemeSetting = 'light' | 'dark';
 export type BlockReasonCode =
   | 'captcha'
   | 'access_denied'
@@ -168,6 +169,7 @@ export type BlockReasonCode =
 export interface ExtensionSettings {
   version: 1;
   language: LanguageSetting;
+  theme: ThemeSetting;
   autoInspectOnOpen: boolean;
   highlightOnInspect: boolean;
   maxPreviewRows: number;
@@ -187,6 +189,7 @@ export interface ExtensionSettings {
 export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   version: 1,
   language: 'auto',
+  theme: 'light',
   autoInspectOnOpen: true,
   highlightOnInspect: true,
   maxPreviewRows: 100,
