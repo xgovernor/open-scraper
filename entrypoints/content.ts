@@ -131,7 +131,7 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     clearHighlights();
     stopPicker();
-    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: pickerMode, error: 'Selection cancelled.' });
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: pickerMode, error: 'PICKER_CANCELLED' });
   }
 }
 
@@ -171,14 +171,15 @@ function onClick(event: MouseEvent) {
   }
 }
 
-function startPicker(mode: 'item' | 'next' = 'item') {
+function startPicker(mode: 'item' | 'next' = 'item', promptText?: string) {
   if (pickerActive) stopPicker();
   pickerActive = true;
   pickerMode = mode;
   ensureOverlay(
-    mode === 'next'
-      ? 'OpenScrape: Click the "Next" button or link on the page (Esc to cancel).'
-      : 'OpenScrape: Hover over an item and click to select (Esc to cancel).'
+    promptText ||
+      (mode === 'next'
+        ? 'OpenScrape: Click the "Next" button or link on the page (Esc to cancel).'
+        : 'OpenScrape: Hover over an item and click to select (Esc to cancel).')
   );
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
@@ -192,31 +193,31 @@ function detectBlockedReason(extractedCount = 0): string | undefined {
   const body = (document.body?.innerText || '').trim().slice(0, 3000).toLowerCase();
 
   if (document.querySelector('#cf-challenge-running, .cf-browser-verification, #challenge-form')) {
-    return 'CAPTCHA or anti-bot challenge detected';
+    return 'captcha';
   }
   if (/^(just a moment|attention required)/i.test(title) || /\b(cloudflare|captcha)\b/i.test(title)) {
-    return 'CAPTCHA or anti-bot challenge detected';
+    return 'captcha';
   }
   if (/^(access denied|403 forbidden|forbidden)\b/i.test(title)) {
-    return 'Access denied (HTTP 403)';
+    return 'access_denied';
   }
   if (/^(429|too many requests)\b/i.test(title)) {
-    return 'Rate limit exceeded (HTTP 429)';
+    return 'rate_limit';
   }
   if (body.length < 1500) {
     if (/unusual traffic|verify you are human|are you a robot/.test(body)) {
-      return 'Bot verification challenge detected';
+      return 'bot_verification';
     }
     if (/access denied|403 forbidden/.test(body)) {
-      return 'Access denied (HTTP 403)';
+      return 'access_denied';
     }
     if (/too many requests|rate limit exceeded/.test(body)) {
-      return 'Rate limit exceeded (HTTP 429)';
+      return 'rate_limit';
     }
   }
   const hasPasswordInput = document.querySelector('input[type="password"]') !== null;
   if (hasPasswordInput && (/\b(sign in|log in|login)\b/i.test(title) || body.length < 1500)) {
-    return 'Login wall detected';
+    return 'login_wall';
   }
   return undefined;
 }
@@ -374,11 +375,11 @@ export default defineContentScript({
         return Promise.resolve({ ok: true, value: { count } } satisfies DashboardHighlightResponse);
       }
       if (message?.type === 'CONTENT_START_PICKER') {
-        startPicker('item');
+        startPicker('item', message.promptText);
         return Promise.resolve({ ok: true });
       }
       if (message?.type === 'CONTENT_PICK_NEXT') {
-        startPicker('next');
+        startPicker('next', message.promptText);
         return Promise.resolve({ ok: true });
       }
       if (message?.type === 'CONTENT_PREVIEW_SELECTION') {

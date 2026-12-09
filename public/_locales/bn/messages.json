@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "OpenScrape"
+  },
+  "extDescription": {
+    "message": "টেবিল ও তালিকার জন্য লোকাল-ফার্স্ট, পুনরায় চালুযোগ্য ওয়েব স্ক্র্যাপার"
+  },
+  "actionTitle": {
+    "message": "OpenScrape খুলুন"
+  }
+}

@@ -3,13 +3,14 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'OpenScrape',
-    description: 'Local-first, resumable web scraper for tables and lists',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
+    default_locale: 'en',
     incognito: 'spanning',
     permissions: ['storage', 'tabs', 'scripting'],
     host_permissions: ['http://*/*', 'https://*/*'],
     action: {
-      default_title: 'Open OpenScrape'
+      default_title: '__MSG_actionTitle__'
     }
   }
 });

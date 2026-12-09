@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import i18nInstance, { setActiveLanguage } from '../i18n';
 import type {
   DashboardAutoInspectResponse,
   DashboardCheckIncognitoResponse,
@@ -109,21 +112,30 @@ function buildSession(config: SessionConfig): SessionState {
   };
 }
 
-function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
+const BLOCK_REASON_CODES = new Set(['captcha', 'access_denied', 'rate_limit', 'bot_verification', 'login_wall']);
+
+function formatBlockedReason(t: TFunction, reason: string): string {
+  if (BLOCK_REASON_CODES.has(reason)) {
+    return t(`blocked.${reason as 'captcha' | 'access_denied' | 'rate_limit' | 'bot_verification' | 'login_wall'}`);
+  }
+  return reason;
 }
 
-export function formatDuration(seconds: number): string {
-  const s = Math.max(0, seconds);
-  if (s < 60) return `${s}s`;
-  const mins = Math.floor(s / 60);
-  return `${mins}m ${s % 60}s`;
+function formatRuntimeError(t: TFunction, raw: string): string {
+  if (raw === 'PICKER_CANCELLED') return t('picker.cancelled');
+  if (raw === 'Invalid URL range') return t('messages.invalidUrlRange');
+  return raw;
 }
+
+type LabelSpec = { render: (t: TFunction) => string };
 
 export function useScraperEngine() {
+  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState<TargetTab | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('idle');
-  const [connectionLabel, setConnectionLabel] = useState<string>('Idle');
+  const [connectionSpec, setConnectionSpec] = useState<LabelSpec>(() => ({
+    render: (tr) => tr('connection.idle')
+  }));
   const [detectedCandidates, setDetectedCandidates] = useState<SelectionPreview[]>([]);
   const [candidateIndex, setCandidateIndex] = useState<number>(0);
   const [currentPreview, setCurrentPreview] = useState<SelectionPreview | null>(null);
@@ -134,8 +146,22 @@ export function useScraperEngine() {
   const [sessionRows, setSessionRows] = useState<ScrapedRow[]>([]);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [runMessage, setRunMessage] = useState<string>('Inspecting active page...');
-  const [draftStatus, setDraftStatus] = useState<string>('');
+  const [runMessageSpec, setRunMessageSpec] = useState<LabelSpec>(() => ({
+    render: (tr) => tr('messages.inspectingPage')
+  }));
+  const [draftStatusSpec, setDraftStatusSpec] = useState<LabelSpec>(() => ({ render: () => '' }));
+
+  const setRunMessage = useCallback((value: string | ((tr: TFunction) => string)) => {
+    setRunMessageSpec({
+      render: typeof value === 'function' ? value : (tr) => formatRuntimeError(tr, value)
+    });
+  }, []);
+
+  const setDraftStatus = useCallback((value: string | ((tr: TFunction) => string)) => {
+    setDraftStatusSpec({
+      render: typeof value === 'function' ? value : () => value
+    });
+  }, []);
   const [settings, setSettings] = useState<AdvancedSettings>(DEFAULT_SETTINGS);
   const [extensionSettings, setExtensionSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
@@ -191,6 +217,7 @@ export function useScraperEngine() {
     setExtensionSettings((prev) => {
       const next: ExtensionSettings = { ...prev, ...patch };
       extensionSettingsRef.current = next;
+      if ('language' in patch) setActiveLanguage(next.language);
       void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
       // Sync crawl defaults into current session config if not currently running
       if (!runLoopRef.current) {
@@ -214,6 +241,7 @@ export function useScraperEngine() {
     const next = { ...DEFAULT_EXTENSION_SETTINGS };
     extensionSettingsRef.current = next;
     setExtensionSettings(next);
+    setActiveLanguage(next.language);
     void browser.runtime.sendMessage({ type: 'DASHBOARD_SAVE_SETTINGS', settings: next });
     if (!runLoopRef.current) {
       setSettings((cur) => {
@@ -237,12 +265,14 @@ export function useScraperEngine() {
     setActiveSession(null);
     setSessionRows([]);
     await refreshStorageSummary();
-    setRunMessage('Scrape history cleared.');
-  }, [refreshStorageSummary]);
+    setRunMessage((tr) => tr('messages.historyCleared'));
+  }, [refreshStorageSummary, setRunMessage]);
 
-  const setConn = useCallback((status: ConnectionStatus, label?: string) => {
+  const setConn = useCallback((status: ConnectionStatus, labelRender?: (tr: TFunction) => string) => {
     setConnectionStatus(status);
-    setConnectionLabel(label ?? status.charAt(0).toUpperCase() + status.slice(1));
+    setConnectionSpec({
+      render: labelRender ?? ((tr) => tr(`connection.${status === 'idle' ? 'idle' : status === 'connecting' ? 'inspecting' : status === 'connected' ? 'connected' : 'error'}`))
+    });
   }, []);
 
   const updateSettings = useCallback((patch: Partial<AdvancedSettings>) => {
@@ -260,7 +290,7 @@ export function useScraperEngine() {
     activeTabRef.current = tab;
     setActiveTab(tab);
     if (tab) {
-      document.title = `OpenScrape — ${tab.title || tab.url}`;
+      document.title = i18nInstance.t('app.titleWithTab', { title: tab.title || tab.url });
       setSettings((prev) => {
         if (prev.urlTemplate.trim()) return prev;
         const next = { ...prev, urlTemplate: tab.url };
@@ -268,9 +298,17 @@ export function useScraperEngine() {
         return next;
       });
     } else {
-      document.title = 'OpenScrape';
+      document.title = i18nInstance.t('app.name');
     }
   }, []);
+
+  useEffect(() => {
+    if (activeTab) {
+      document.title = t('app.titleWithTab', { title: activeTab.title || activeTab.url });
+    } else {
+      document.title = t('app.name');
+    }
+  }, [activeTab, i18n.language, t]);
 
   const sessionMatchesCurrent = useCallback((session: SessionState | null, preview: SelectionPreview | null) => {
     if (!session || !preview) return false;
@@ -297,8 +335,8 @@ export function useScraperEngine() {
 
   const autoInspectTab = useCallback(async (tab: TargetTab): Promise<SelectionPreview | null> => {
     const ext = extensionSettingsRef.current;
-    setConn('connecting', 'Inspecting');
-    setRunMessage('Inspecting page for tables and lists...');
+    setConn('connecting', (tr) => tr('connection.inspecting'));
+    setRunMessage((tr) => tr('messages.inspectingTables'));
     const res = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_AUTO_INSPECT',
       tabId: tab.id,
@@ -308,7 +346,7 @@ export function useScraperEngine() {
     })) as DashboardAutoInspectResponse;
 
     if (!res.ok) {
-      setConn('error', 'Disconnected');
+      setConn('error', (tr) => tr('connection.disconnected'));
       setDetectedCandidates([]);
       setCandidateIndex(0);
       setCurrentPreview(null);
@@ -331,54 +369,57 @@ export function useScraperEngine() {
     }
 
     if (candidates.length > 0) {
-      setConn('connected', 'Ready');
+      setConn('connected', (tr) => tr('connection.ready'));
       const first = candidates[0];
       applyPreview(first);
-      setRunMessage(
-        `Found ${plural(first.itemCount, 'item')} (${plural(first.fields.length, 'column')}). Ready to scrape or export.`
+      setRunMessage((tr) =>
+        tr('messages.foundItems', {
+          items: tr('units.item', { count: first.itemCount }),
+          columns: tr('units.column', { count: first.fields.length })
+        })
       );
       return first;
     }
 
-    setConn('connected', 'Connected');
+    setConn('connected', (tr) => tr('connection.connected'));
     setCurrentPreview(null);
     setDraftFields([]);
-    setRunMessage('No table detected. Click Pick element to select items manually.');
+    setRunMessage((tr) => tr('messages.noTableDetected'));
     return null;
-  }, [applyPreview, setConn]);
+  }, [applyPreview, setConn, setRunMessage]);
 
   const refreshActiveTab = useCallback(async (forceInspect = false): Promise<SelectionPreview | null> => {
     if (runLoopRef.current) return currentPreviewRef.current;
-    setConn('connecting', 'Checking tab');
+    setConn('connecting', (tr) => tr('connection.checkingTab'));
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_GET_ACTIVE_TAB'
     })) as DashboardGetActiveTabResponse;
 
     if (!response.ok) {
-      setConn('error', 'Error');
+      setConn('error', (tr) => tr('connection.error'));
       updateTab(null);
-      setRunMessage(`Failed to detect active tab: ${response.error}`);
+      setRunMessage((tr) => tr('messages.detectTabFailed', { error: response.error }));
       return null;
     }
 
     updateTab(response.value.tab);
     if (!response.value.tab) {
-      setConn('idle', 'No tab');
+      setConn('idle', (tr) => tr('connection.noTab'));
       setDetectedCandidates([]);
       setCurrentPreview(null);
       setDraftFields([]);
-      setRunMessage('Open an HTTP or HTTPS tab to begin.');
+      setRunMessage((tr) => tr('messages.openHttpTab'));
       return null;
     }
 
     if (!forceInspect && !extensionSettingsRef.current.autoInspectOnOpen) {
-      setConn('connected', 'Ready');
-      setRunMessage('Auto-inspect is off in Settings. Click Pick element to select items.');
+      setConn('connected', (tr) => tr('connection.ready'));
+      setRunMessage((tr) => tr('messages.autoInspectOff'));
       return null;
     }
 
     return await autoInspectTab(response.value.tab);
-  }, [autoInspectTab, setConn, updateTab]);
+  }, [autoInspectTab, setConn, setRunMessage, updateTab]);
 
   const restorePausedSessionIfMatching = useCallback(async (preview: SelectionPreview | null) => {
     const sessions = await getAllSessions();
@@ -386,7 +427,7 @@ export function useScraperEngine() {
     const session = sessions[0];
     if (session.status === 'running') {
       session.status = 'paused';
-      session.lastError = session.lastError || 'Run interrupted. Ready to resume.';
+      session.lastError = session.lastError || i18nInstance.t('messages.interruptedResume');
       await putSession(session);
     }
     if (session.status !== 'paused') return;
@@ -414,9 +455,11 @@ export function useScraperEngine() {
       });
       const rows = await getSessionRows(session.id, 500);
       setSessionRows(rows.map((r) => r.data));
-      setRunMessage(`Paused run found (${plural(session.totals.rowsSaved, 'row')}). Click Resume to continue.`);
+      setRunMessage((tr) =>
+        tr('messages.pausedRunFound', { rows: tr('units.row', { count: session.totals.rowsSaved }) })
+      );
     }
-  }, [sessionMatchesCurrent]);
+  }, [sessionMatchesCurrent, setRunMessage]);
 
   useEffect(() => {
     void (async () => {
@@ -428,6 +471,7 @@ export function useScraperEngine() {
           const loaded = res.value.settings;
           extensionSettingsRef.current = loaded;
           setExtensionSettings(loaded);
+          setActiveLanguage(loaded.language);
           setSettings((prev) => {
             const next: AdvancedSettings = {
               ...prev,
@@ -476,33 +520,37 @@ export function useScraperEngine() {
       setSessionRows([]);
     }
     applyPreview(candidate);
-    setRunMessage(
-      `Switched to table ${nextIdx + 1} of ${detectedCandidates.length} (${plural(candidate.itemCount, 'item')}).`
+    setRunMessage((tr) =>
+      tr('messages.switchedTable', {
+        index: nextIdx + 1,
+        total: detectedCandidates.length,
+        items: tr('units.item', { count: candidate.itemCount })
+      })
     );
     await browser.runtime.sendMessage({
       type: 'DASHBOARD_HIGHLIGHT_SELECTOR',
       tabId: activeTabRef.current.id,
       itemSelector: candidate.itemSelector
     });
-  }, [applyPreview, candidateIndex, detectedCandidates]);
+  }, [applyPreview, candidateIndex, detectedCandidates, setRunMessage]);
 
   const startPicker = useCallback(async () => {
     if (runLoopRef.current) return;
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) return;
-    setConn('connecting', 'Picking');
-    setRunMessage('Click any repeating item on the page (Esc to cancel).');
+    setConn('connecting', (tr) => tr('connection.picking'));
+    setRunMessage((tr) => tr('messages.clickRepeatingItem'));
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_START_PICKER',
       tabId: tab.id
     })) as DashboardStartPickerResponse;
     if (!response.ok) {
-      setConn('connected', 'Ready');
+      setConn('connected', (tr) => tr('connection.ready'));
       setRunMessage(response.error);
       return;
     }
-    setConn('connected', 'Selected');
+    setConn('connected', (tr) => tr('connection.selected'));
     if (activeSessionRef.current && activeSessionRef.current.status !== 'running') {
       activeSessionRef.current = null;
       setActiveSession(null);
@@ -511,26 +559,30 @@ export function useScraperEngine() {
     setDetectedCandidates([response.value.preview]);
     setCandidateIndex(0);
     applyPreview(response.value.preview);
-    setRunMessage(`Selected ${plural(response.value.preview.itemCount, 'matching item')}.`);
-  }, [applyPreview, refreshActiveTab, setConn]);
+    setRunMessage((tr) =>
+      tr('messages.selectedMatchingItems', {
+        items: tr('units.matchingItem', { count: response.value.preview.itemCount })
+      })
+    );
+  }, [applyPreview, refreshActiveTab, setConn, setRunMessage]);
 
   const pickNextButton = useCallback(async () => {
     if (runLoopRef.current) return;
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) return;
-    setConn('connecting', 'Locate Next');
-    setRunMessage('Click the "Next" button or link on the page (Esc to cancel).');
+    setConn('connecting', (tr) => tr('connection.locateNext'));
+    setRunMessage((tr) => tr('messages.clickNextButton'));
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_PICK_NEXT',
       tabId: tab.id
     })) as DashboardPickNextResponse;
     if (!response.ok) {
-      setConn('connected', 'Ready');
+      setConn('connected', (tr) => tr('connection.ready'));
       setRunMessage(response.error);
       return;
     }
-    setConn('connected', 'Ready');
+    setConn('connected', (tr) => tr('connection.ready'));
     nextDnaRef.current = response.value.nextDna;
     setSettings((prev) => {
       const next: AdvancedSettings = {
@@ -541,8 +593,8 @@ export function useScraperEngine() {
       settingsRef.current = next;
       return next;
     });
-    setRunMessage('Next button selected. Click Start scraping to paginate.');
-  }, [refreshActiveTab, setConn]);
+    setRunMessage((tr) => tr('messages.nextButtonSelected'));
+  }, [refreshActiveTab, setConn, setRunMessage]);
 
   const syncFieldsToSession = useCallback((fields: FieldDef[]) => {
     const sess = activeSessionRef.current;
@@ -574,7 +626,7 @@ export function useScraperEngine() {
   const removeField = useCallback((fieldId: string) => {
     setDraftFields((prev) => {
       if (prev.length <= 1) {
-        setRunMessage('Keep at least one column.');
+        setRunMessage((tr) => tr('messages.keepOneColumn'));
         return prev;
       }
       const next = prev.filter((f) => f.id !== fieldId);
@@ -583,24 +635,29 @@ export function useScraperEngine() {
       return next;
     });
     setColumnsRevision((r) => r + 1);
-  }, [syncFieldsToSession]);
+  }, [setRunMessage, syncFieldsToSession]);
 
   const addField = useCallback(() => {
     if (!currentPreviewRef.current) {
-      setRunMessage('Select or inspect a table before adding columns.');
+      setRunMessage((tr) => tr('messages.selectTableBeforeAdd'));
       return;
     }
     setDraftFields((prev) => {
       const next: FieldDef[] = [
         ...prev,
-        { id: uid(), name: `Column ${prev.length + 1}`, kind: 'text', selector: ':scope' }
+        {
+          id: uid(),
+          name: i18nInstance.t('grid.defaultColumnName', { index: prev.length + 1 }),
+          kind: 'text',
+          selector: ':scope'
+        }
       ];
       draftFieldsRef.current = next;
       syncFieldsToSession(next);
       return next;
     });
     setColumnsRevision((r) => r + 1);
-  }, [syncFieldsToSession]);
+  }, [setRunMessage, syncFieldsToSession]);
 
   const resetColumns = useCallback(() => {
     if (originalFields.length === 0) return;
@@ -609,14 +666,14 @@ export function useScraperEngine() {
     setDraftFields(restored);
     syncFieldsToSession(restored);
     setColumnsRevision((r) => r + 1);
-    setRunMessage('Columns reset to detected defaults.');
-  }, [originalFields, syncFieldsToSession]);
+    setRunMessage((tr) => tr('messages.columnsReset'));
+  }, [originalFields, setRunMessage, syncFieldsToSession]);
 
   const refreshPreview = useCallback(async () => {
     const tab = activeTabRef.current;
     const preview = currentPreviewRef.current;
     if (!tab || !preview) {
-      setRunMessage('Inspect or select a table first.');
+      setRunMessage((tr) => tr('messages.inspectOrSelectFirst'));
       return;
     }
     const response = (await browser.runtime.sendMessage({
@@ -628,18 +685,20 @@ export function useScraperEngine() {
       maxRows: extensionSettingsRef.current.maxPreviewRows
     })) as DashboardPreviewSelectionResponse;
     if (!response.ok) {
-      setRunMessage(`Preview refresh failed: ${response.error}`);
+      setRunMessage((tr) => tr('messages.previewRefreshFailed', { error: response.error }));
       return;
     }
     currentPreviewRef.current = response.value.preview;
     setCurrentPreview(response.value.preview);
-    setRunMessage(`Preview refreshed (${plural(response.value.preview.itemCount, 'item')} on page).`);
-  }, []);
+    setRunMessage((tr) =>
+      tr('messages.previewRefreshed', { items: tr('units.item', { count: response.value.preview.itemCount }) })
+    );
+  }, [setRunMessage]);
 
   const saveDraft = useCallback(async () => {
     const preview = currentPreviewRef.current;
     if (!preview) {
-      setDraftStatus('Select a table first.');
+      setDraftStatus((tr) => tr('messages.selectTableFirst'));
       return;
     }
     const draft: SessionDraft = {
@@ -659,11 +718,12 @@ export function useScraperEngine() {
       draft
     })) as DashboardSaveDraftResponse;
     if (!response.ok) {
-      setDraftStatus(`Save failed: ${response.error}`);
+      setDraftStatus((tr) => tr('messages.draftSaveFailed', { error: response.error }));
       return;
     }
-    setDraftStatus(`Saved at ${new Date().toLocaleTimeString()}`);
-  }, []);
+    const savedAt = new Date();
+    setDraftStatus((tr) => tr('messages.draftSavedAt', { time: savedAt.toLocaleTimeString(i18nInstance.language) }));
+  }, [setDraftStatus]);
 
   const persistSession = useCallback(async (session: SessionState) => {
     session.updatedAt = nowIso();
@@ -733,7 +793,7 @@ export function useScraperEngine() {
       if (res.ok) return;
       await sleep(400);
     }
-    throw new Error('Timed out waiting for page to load');
+    throw new Error(i18nInstance.t('messages.pageTimeout'));
   };
 
   const navigateTo = async (tabId: number, url: string, updateActive = true) => {
@@ -788,8 +848,8 @@ export function useScraperEngine() {
   };
 
   const shouldStop = (): string | null => {
-    if (stopRequestedRef.current) return 'stopped by user';
-    if (pauseRequestedRef.current) return 'paused by user';
+    if (stopRequestedRef.current) return i18nInstance.t('messages.stoppedByUser');
+    if (pauseRequestedRef.current) return i18nInstance.t('messages.pausedByUser');
     return null;
   };
 
@@ -806,8 +866,12 @@ export function useScraperEngine() {
         return res.value;
       } catch (error) {
         attempt++;
-        const msg = error instanceof Error ? error.message : String(error);
-        session.lastError = `Attempt ${attempt}/${session.config.config.maxRetries + 1} failed: ${msg}`;
+        const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
+        session.lastError = i18nInstance.t('messages.attemptFailed', {
+          attempt,
+          total: session.config.config.maxRetries + 1,
+          error: msg
+        });
         await persistSession(session);
         if (attempt > session.config.config.maxRetries) throw error;
         await sleep(session.config.config.delayMs + attempt * 500);
@@ -821,21 +885,26 @@ export function useScraperEngine() {
     for (let i = startIndex; i < urls.length; i++) {
       const interrupt = shouldStop();
       if (interrupt) {
-        session.status = pauseRequestedRef.current ? 'paused' : 'stopped';
+        const paused = pauseRequestedRef.current;
+        session.status = paused ? 'paused' : 'stopped';
         session.lastError = interrupt;
         await persistSession(session);
-        setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
+        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
         return;
       }
       if (session.totals.pagesVisited >= session.config.config.maxPages) {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage('Finished.');
+        setRunMessage((tr) => tr('messages.finished'));
         return;
       }
       const url = urls[i];
-      setRunMessage(urls.length === 1 ? `Extracting ${url}` : `Page ${i + 1}/${urls.length}: ${url}`);
+      setRunMessage((tr) =>
+        urls.length === 1
+          ? tr('messages.extractingUrl', { url })
+          : tr('messages.extractingUrlPage', { page: i + 1, total: urls.length, url })
+      );
       let attempt = 0;
       let success = false;
       while (attempt <= session.config.config.maxRetries && !success) {
@@ -852,10 +921,14 @@ export function useScraperEngine() {
           );
           if (!extractionRes.ok) throw new Error(extractionRes.error);
           if (extensionSettingsRef.current.stopOnBlock && extractionRes.value.blocked) {
+            const rawBlocked = extractionRes.value.blocked;
             session.status = 'error';
-            session.lastError = `Blocked: ${extractionRes.value.blocked} (${url})`;
+            session.lastError = i18nInstance.t('messages.blockedWithUrl', {
+              reason: formatBlockedReason(i18nInstance.t, rawBlocked),
+              url
+            });
             await checkpoint(session, i, url);
-            setRunMessage(session.lastError);
+            setRunMessage((tr) => tr('messages.blockedWithUrl', { reason: formatBlockedReason(tr, rawBlocked), url }));
             return;
           }
           await processExtraction(session, i + 1, extractionRes.value.extraction.url, extractionRes.value.extraction.rows);
@@ -864,8 +937,12 @@ export function useScraperEngine() {
           success = true;
         } catch (error) {
           attempt++;
-          const msg = error instanceof Error ? error.message : String(error);
-          session.lastError = `Attempt ${attempt}/${session.config.config.maxRetries + 1} failed: ${msg}`;
+          const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
+          session.lastError = i18nInstance.t('messages.attemptFailed', {
+            attempt,
+            total: session.config.config.maxRetries + 1,
+            error: msg
+          });
           await persistSession(session);
           if (attempt > session.config.config.maxRetries) {
             session.status = 'error';
@@ -885,12 +962,12 @@ export function useScraperEngine() {
     session.finishedAt = nowIso();
     session.lastError = undefined;
     await persistSession(session);
-    setRunMessage(`Finished: ${plural(session.totals.rowsSaved, 'row')} saved.`);
+    setRunMessage((tr) => tr('messages.finishedSaved', { rows: tr('units.row', { count: session.totals.rowsSaved }) }));
   };
 
   const runNextButton = async (session: SessionState, tabId: number, isSandbox = false) => {
     const nextSelector = session.config.nextSelector;
-    if (!nextSelector) throw new Error('Missing "Next" button selector');
+    if (!nextSelector) throw new Error(i18nInstance.t('messages.missingNextSelector'));
     let pageIndex = session.currentPageIndex || 0;
     let lastPageSig: string | null = null;
     let repeatCount = 0;
@@ -898,19 +975,24 @@ export function useScraperEngine() {
     while (session.totals.pagesVisited < session.config.config.maxPages) {
       const interrupt = shouldStop();
       if (interrupt) {
-        session.status = pauseRequestedRef.current ? 'paused' : 'stopped';
+        const paused = pauseRequestedRef.current;
+        session.status = paused ? 'paused' : 'stopped';
         session.lastError = interrupt;
         await persistSession(session);
-        setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
+        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
         return;
       }
-      setRunMessage(`Scraping page ${pageIndex + 1}...`);
+      const curPage = pageIndex + 1;
+      setRunMessage((tr) => tr('messages.scrapingPage', { page: curPage }));
       const extracted = await extractWithRetry(session, tabId);
       if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
+        const rawBlocked = extracted.blocked;
         session.status = 'error';
-        session.lastError = `Blocked: ${extracted.blocked}`;
+        session.lastError = i18nInstance.t('messages.blocked', {
+          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
+        });
         await checkpoint(session, pageIndex, extracted.extraction.url);
-        setRunMessage(session.lastError);
+        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
         return;
       }
       if (!isSandbox) {
@@ -926,8 +1008,11 @@ export function useScraperEngine() {
           session.status = 'done';
           session.finishedAt = nowIso();
           await persistSession(session);
-          setRunMessage(
-            `Finished: ${plural(session.totals.rowsSaved, 'row')} across ${plural(session.totals.pagesVisited, 'page')}.`
+          setRunMessage((tr) =>
+            tr('messages.finishedAcrossPages', {
+              rows: tr('units.row', { count: session.totals.rowsSaved }),
+              pages: tr('units.page', { count: session.totals.pagesVisited })
+            })
           );
           return;
         }
@@ -942,10 +1027,11 @@ export function useScraperEngine() {
 
       const interruptBeforeNext = shouldStop();
       if (interruptBeforeNext) {
-        session.status = pauseRequestedRef.current ? 'paused' : 'stopped';
+        const paused = pauseRequestedRef.current;
+        session.status = paused ? 'paused' : 'stopped';
         session.lastError = interruptBeforeNext;
         await persistSession(session);
-        setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
+        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
         return;
       }
 
@@ -960,18 +1046,24 @@ export function useScraperEngine() {
       })) as DashboardNextResponse;
       if (!nextRes.ok) throw new Error(nextRes.error);
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
+        const rawBlocked = nextRes.value.blocked;
         session.status = 'error';
-        session.lastError = `Blocked: ${nextRes.value.blocked}`;
+        session.lastError = i18nInstance.t('messages.blocked', {
+          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
+        });
         await persistSession(session);
-        setRunMessage(session.lastError);
+        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
         return;
       }
       if (!nextRes.value.changed) {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage(
-          `Finished: ${plural(session.totals.rowsSaved, 'row')} across ${plural(session.totals.pagesVisited, 'page')}.`
+        setRunMessage((tr) =>
+          tr('messages.finishedAcrossPages', {
+            rows: tr('units.row', { count: session.totals.rowsSaved }),
+            pages: tr('units.page', { count: session.totals.pagesVisited })
+          })
         );
         return;
       }
@@ -982,7 +1074,7 @@ export function useScraperEngine() {
     session.status = 'done';
     session.finishedAt = nowIso();
     await persistSession(session);
-    setRunMessage('Reached maximum page limit.');
+    setRunMessage((tr) => tr('messages.reachedMaxPages'));
   };
 
   const runInfiniteScroll = async (session: SessionState, tabId: number) => {
@@ -991,19 +1083,24 @@ export function useScraperEngine() {
     while (session.totals.pagesVisited < session.config.config.maxPages) {
       const interrupt = shouldStop();
       if (interrupt) {
-        session.status = pauseRequestedRef.current ? 'paused' : 'stopped';
+        const paused = pauseRequestedRef.current;
+        session.status = paused ? 'paused' : 'stopped';
         session.lastError = interrupt;
         await persistSession(session);
-        setRunMessage(pauseRequestedRef.current ? 'Run paused.' : 'Run stopped.');
+        setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
         return;
       }
-      setRunMessage(`Scrolling to load batch ${pageIndex + 1}...`);
+      const batch = pageIndex + 1;
+      setRunMessage((tr) => tr('messages.scrollingBatch', { batch }));
       const extracted = await extractWithRetry(session, tabId);
       if (extensionSettingsRef.current.stopOnBlock && extracted.blocked) {
+        const rawBlocked = extracted.blocked;
         session.status = 'error';
-        session.lastError = `Blocked: ${extracted.blocked}`;
+        session.lastError = i18nInstance.t('messages.blocked', {
+          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
+        });
         await checkpoint(session, pageIndex, extracted.extraction.url);
-        setRunMessage(session.lastError);
+        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
         return;
       }
       const before = session.totals.rowsSaved;
@@ -1017,7 +1114,7 @@ export function useScraperEngine() {
         session.status = 'done';
         session.finishedAt = nowIso();
         await persistSession(session);
-        setRunMessage(`Finished: ${plural(session.totals.rowsSaved, 'row')} saved.`);
+        setRunMessage((tr) => tr('messages.finishedSaved', { rows: tr('units.row', { count: session.totals.rowsSaved }) }));
         return;
       }
 
@@ -1030,10 +1127,13 @@ export function useScraperEngine() {
       })) as DashboardNextResponse;
       if (!nextRes.ok) throw new Error(nextRes.error);
       if (extensionSettingsRef.current.stopOnBlock && nextRes.value.blocked) {
+        const rawBlocked = nextRes.value.blocked;
         session.status = 'error';
-        session.lastError = `Blocked: ${nextRes.value.blocked}`;
+        session.lastError = i18nInstance.t('messages.blocked', {
+          reason: formatBlockedReason(i18nInstance.t, rawBlocked)
+        });
         await persistSession(session);
-        setRunMessage(session.lastError);
+        setRunMessage((tr) => tr('messages.blocked', { reason: formatBlockedReason(tr, rawBlocked) }));
         return;
       }
       if (!nextRes.value.changed) stagnantRounds++;
@@ -1044,14 +1144,14 @@ export function useScraperEngine() {
     session.status = 'done';
     session.finishedAt = nowIso();
     await persistSession(session);
-    setRunMessage('Reached maximum scroll limit.');
+    setRunMessage((tr) => tr('messages.reachedMaxScrolls'));
   };
 
   const getConfigFromUi = (): SessionConfig | null => {
     const preview = currentPreviewRef.current;
     const fields = draftFieldsRef.current;
     if (!preview || fields.length === 0) {
-      setRunMessage('No items selected. Click Pick element first.');
+      setRunMessage((tr) => tr('messages.noItemsSelected'));
       return null;
     }
     const cfg = settingsRef.current;
@@ -1078,11 +1178,11 @@ export function useScraperEngine() {
       }
     };
     if (mode === 'url-range' && !config.urlTemplate) {
-      setRunMessage('Enter a URL template for URL range mode.');
+      setRunMessage((tr) => tr('messages.urlTemplateRequired'));
       return null;
     }
     if (mode === 'next-button' && !config.nextSelector) {
-      setRunMessage('Click Locate "Next" or enter a selector in Advanced options.');
+      setRunMessage((tr) => tr('messages.nextSelectorRequired'));
       return null;
     }
     return config;
@@ -1090,13 +1190,13 @@ export function useScraperEngine() {
 
   const startOrResumeRun = useCallback(async () => {
     if (runLoopRef.current) {
-      setRunMessage('A run is already in progress.');
+      setRunMessage((tr) => tr('messages.runInProgress'));
       return;
     }
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) {
-      setRunMessage('Open an HTTP or HTTPS tab first.');
+      setRunMessage((tr) => tr('messages.openHttpTabFirst'));
       return;
     }
 
@@ -1125,15 +1225,15 @@ export function useScraperEngine() {
       if (sandboxTabIdRef.current !== null) {
         runTabId = sandboxTabIdRef.current;
       } else {
-        setConn('connecting', 'Starting incognito');
-        setRunMessage('Opening incognito scraping window...');
+        setConn('connecting', (tr) => tr('connection.startingIncognito'));
+        setRunMessage((tr) => tr('messages.openingIncognito'));
         const sandboxUrl = session.currentUrl || session.config.startUrl;
         const sandboxRes = (await browser.runtime.sendMessage({
           type: 'DASHBOARD_OPEN_SANDBOX_TAB',
           url: sandboxUrl
         })) as DashboardOpenTabResponse;
         if (!sandboxRes.ok) {
-          setConn('error', 'Incognito disabled');
+          setConn('error', (tr) => tr('connection.incognitoDisabled'));
           setRunMessage(sandboxRes.error);
           return;
         }
@@ -1147,8 +1247,8 @@ export function useScraperEngine() {
     session.startedAt = session.startedAt ?? nowIso();
     session.lastError = undefined;
     await persistSession(session);
-    setRunMessage(useSandbox ? 'Scraping in incognito window...' : 'Scraping started...');
-    setConn('connecting', useSandbox ? 'Incognito' : 'Scraping');
+    setRunMessage((tr) => tr(useSandbox ? 'messages.scrapingIncognito' : 'messages.scrapingStarted'));
+    setConn('connecting', (tr) => tr(useSandbox ? 'connection.incognito' : 'connection.scraping'));
 
     setIsRunning(true);
     setElapsedSeconds(0);
@@ -1164,11 +1264,12 @@ export function useScraperEngine() {
         else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
         else await runInfiniteScroll(session, runTabId);
       } catch (error) {
+        const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
         session.status = 'error';
-        session.lastError = error instanceof Error ? error.message : String(error);
+        session.lastError = msg;
         await persistSession(session);
-        setRunMessage(`Run failed: ${session.lastError}`);
-        setConn('error', 'Error');
+        setRunMessage((tr) => tr('messages.runFailed', { error: msg }));
+        setConn('error', (tr) => tr('connection.error'));
       } finally {
         if (elapsedTimerRef.current) {
           clearInterval(elapsedTimerRef.current);
@@ -1180,7 +1281,7 @@ export function useScraperEngine() {
         }
         runLoopRef.current = null;
         setIsRunning(false);
-        if (session.status !== 'error') setConn('connected', 'Ready');
+        if (session.status !== 'error') setConn('connected', (tr) => tr('connection.ready'));
         const stored = await getSessionRows(session.id, 500);
         setSessionRows(stored.map((r) => r.data));
         await refreshStorageSummary();
@@ -1189,25 +1290,25 @@ export function useScraperEngine() {
 
     runLoopRef.current = loop;
     await loop;
-  }, [persistSession, refreshActiveTab, sessionMatchesCurrent, setConn]);
+  }, [persistSession, refreshActiveTab, sessionMatchesCurrent, setConn, setRunMessage]);
 
   const pauseRun = useCallback(() => {
     if (!activeSessionRef.current || activeSessionRef.current.status !== 'running') {
-      setRunMessage('No running session to pause.');
+      setRunMessage((tr) => tr('messages.noRunningPause'));
       return;
     }
     pauseRequestedRef.current = true;
-    setRunMessage('Pausing after current page...');
-  }, []);
+    setRunMessage((tr) => tr('messages.pausingAfterPage'));
+  }, [setRunMessage]);
 
   const stopRun = useCallback(() => {
     if (!activeSessionRef.current || activeSessionRef.current.status !== 'running') {
-      setRunMessage('No running session to stop.');
+      setRunMessage((tr) => tr('messages.noRunningStop'));
       return;
     }
     stopRequestedRef.current = true;
-    setRunMessage('Stopping after current page...');
-  }, []);
+    setRunMessage((tr) => tr('messages.stoppingAfterPage'));
+  }, [setRunMessage]);
 
   const getExportPayload = useCallback(async (): Promise<{
     rows: StoredRow[];
@@ -1225,7 +1326,7 @@ export function useScraperEngine() {
     }
 
     if (!preview || fields.length === 0) {
-      setRunMessage('No data to export. Inspect or select a table first.');
+      setRunMessage((tr) => tr('messages.noDataExport'));
       return null;
     }
 
@@ -1251,7 +1352,7 @@ export function useScraperEngine() {
     }));
     const slug = (activeTabRef.current?.title || 'openscrape').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'openscrape';
     return { rows, fields, filenameBase: slug };
-  }, [sessionMatchesCurrent]);
+  }, [sessionMatchesCurrent, setRunMessage]);
 
   const exportCsv = useCallback(async () => {
     const payload = await getExportPayload();
@@ -1261,8 +1362,8 @@ export function useScraperEngine() {
       `${payload.filenameBase}.csv`,
       new Blob([rowsToCsv(payload.rows, payload.fields, true, opts)], { type: 'text/csv;charset=utf-8' })
     );
-    setRunMessage(`Exported CSV (${plural(payload.rows.length, 'row')}).`);
-  }, [getExportPayload]);
+    setRunMessage((tr) => tr('messages.exportedCsv', { rows: tr('units.row', { count: payload.rows.length }) }));
+  }, [getExportPayload, setRunMessage]);
 
   const exportJsonl = useCallback(async () => {
     const payload = await getExportPayload();
@@ -1272,8 +1373,8 @@ export function useScraperEngine() {
       `${payload.filenameBase}.jsonl`,
       new Blob([rowsToJsonl(payload.rows, payload.fields, opts)], { type: 'application/x-ndjson;charset=utf-8' })
     );
-    setRunMessage(`Exported JSONL (${plural(payload.rows.length, 'row')}).`);
-  }, [getExportPayload]);
+    setRunMessage((tr) => tr('messages.exportedJsonl', { rows: tr('units.row', { count: payload.rows.length }) }));
+  }, [getExportPayload, setRunMessage]);
 
   const exportXlsx = useCallback(async () => {
     const payload = await getExportPayload();
@@ -1299,8 +1400,8 @@ export function useScraperEngine() {
       '</tbody></table>';
     const html = `<!doctype html><html><head><meta charset="UTF-8"></head><body>${table}</body></html>`;
     downloadBlob(`${filenameBase}.xls`, new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' }));
-    setRunMessage(`Exported Excel (.xls) (${plural(rows.length, 'row')}).`);
-  }, [getExportPayload]);
+    setRunMessage((tr) => tr('messages.exportedExcel', { rows: tr('units.row', { count: rows.length }) }));
+  }, [getExportPayload, setRunMessage]);
 
   const copyAll = useCallback(async () => {
     const payload = await getExportPayload();
@@ -1320,8 +1421,12 @@ export function useScraperEngine() {
       )
     ];
     await navigator.clipboard.writeText(lines.join('\n'));
-    setRunMessage(`Copied ${plural(rows.length, 'row')} to clipboard.`);
-  }, [getExportPayload]);
+    setRunMessage((tr) => tr('messages.copiedRows', { rows: tr('units.row', { count: rows.length }) }));
+  }, [getExportPayload, setRunMessage]);
+
+  const connectionLabel = useMemo(() => connectionSpec.render(t), [connectionSpec, i18n.language, t]);
+  const runMessage = useMemo(() => runMessageSpec.render(t), [runMessageSpec, i18n.language, t]);
+  const draftStatus = useMemo(() => draftStatusSpec.render(t), [draftStatusSpec, i18n.language, t]);
 
   const showingCollected =
     Boolean(activeSession && sessionMatchesCurrent(activeSession, currentPreview) && activeSession.totals.rowsSaved > 0);

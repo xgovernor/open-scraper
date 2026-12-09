@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CustomHeaderProps } from 'ag-grid-react';
 import type { SortDirection } from 'ag-grid-community';
 
@@ -10,6 +11,7 @@ export interface EditableHeaderParams extends CustomHeaderProps {
 }
 
 export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
+  const { t } = useTranslation();
   const { fieldId, fieldName, displayName, enableSorting, column, progressSort, onRenameColumn, onRemoveColumn } =
     props;
   const [value, setValue] = useState<string>(fieldName ?? displayName ?? fieldId);
@@ -35,8 +37,8 @@ export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
         type="text"
         className="ag-header-name-input"
         value={value}
-        title="Click to rename column"
-        aria-label={`Column header ${value}`}
+        title={t('grid.headerRenameTitle')}
+        aria-label={t('grid.headerInputAria', { name: value })}
         onChange={(e) => {
           const next = e.target.value;
           setValue(next);
@@ -50,8 +52,8 @@ export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
         <button
           type="button"
           className={`ag-header-sort-btn${sortDir ? ' active' : ''}`}
-          title="Sort column"
-          aria-label={`Sort ${value}`}
+          title={t('grid.headerSortTitle')}
+          aria-label={t('grid.headerSortAria', { name: value })}
           onClick={(e) => {
             e.stopPropagation();
             progressSort(e.shiftKey);
@@ -63,8 +65,8 @@ export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
       <button
         type="button"
         className="col-remove-btn"
-        title="Remove column"
-        aria-label={`Remove ${value}`}
+        title={t('grid.headerRemoveTitle')}
+        aria-label={t('grid.headerRemoveAria', { name: value })}
         onClick={(e) => {
           e.stopPropagation();
           onRemoveColumn(fieldId);

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { AgGridReact } from 'ag-grid-react';
 import { themeQuartz, type ColDef, type GridOptions } from 'ag-grid-community';
 import type { FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/types';
+import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
 
 const excelQuartzTheme = themeQuartz.withParams({
@@ -26,20 +28,23 @@ interface AddColumnHeaderParams {
   onAddColumn: () => void;
 }
 
-const AddColumnHeader: React.FC<AddColumnHeaderParams> = ({ onAddColumn }) => (
-  <button
-    type="button"
-    className="ag-add-col-btn"
-    title="Add new column"
-    aria-label="Add new column"
-    onClick={(e) => {
-      e.stopPropagation();
-      onAddColumn();
-    }}
-  >
-    +
-  </button>
-);
+const AddColumnHeader: React.FC<AddColumnHeaderParams> = ({ onAddColumn }) => {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      className="ag-add-col-btn"
+      title={t('grid.addColumn')}
+      aria-label={t('grid.addColumn')}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAddColumn();
+      }}
+    >
+      +
+    </button>
+  );
+};
 
 interface DataGridSheetProps {
   hasActiveTab: boolean;
@@ -84,6 +89,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   onExportJsonl,
   onCopyAll
 }) => {
+  const { t, i18n } = useTranslation();
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -123,9 +129,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     window.addEventListener('pointercancel', cleanup);
   }, []);
 
-  const badgeText = showingCollected ? (isRunning ? 'Scraping live' : 'Collected') : 'Preview';
+  const badgeText = showingCollected
+    ? isRunning
+      ? t('grid.badgeScrapingLive')
+      : t('grid.badgeCollected')
+    : t('grid.badgePreview');
   const candidateInfo =
-    detectedCount > 1 ? `Table ${candidateIndex + 1}/${detectedCount}` : currentPreview ? 'Auto-detected' : '';
+    detectedCount > 1
+      ? t('grid.tableIndex', { current: candidateIndex + 1, total: detectedCount })
+      : currentPreview
+        ? t('grid.autoDetected')
+        : '';
 
   const fieldIdsKey = draftFields.map((f) => f.id).join('\u0001');
 
@@ -220,7 +234,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         className="sheet-resize-handle"
         role="separator"
         aria-orientation="horizontal"
-        title="Drag to resize table height (double-click to reset)"
+        title={t('grid.resizeHandle')}
         onPointerDown={handleResizeStart}
         onDoubleClick={() => setPanelHeight(null)}
       >
@@ -231,39 +245,39 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <div className="toolbar-left">
           <span className="badge">{badgeText}</span>
           <span className="toolbar-count">
-            <strong>{totalCount}</strong> rows
+            <Trans i18nKey="grid.rowsCount" values={{ count: totalCount }} components={{ strong: <strong /> }} />
           </span>
           {candidateInfo && <span className="muted small">{candidateInfo}</span>}
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Refresh preview from page"
+            title={t('grid.refreshTitle')}
             onClick={onRefreshPreview}
           >
-            ↻ Refresh
+            {t('grid.refresh')}
           </button>
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            title="Restore detected columns"
+            title={t('grid.resetColumnsTitle')}
             onClick={onResetColumns}
           >
-            Reset columns
+            {t('grid.resetColumns')}
           </button>
         </div>
 
         <div className="toolbar-right">
           <button type="button" className="btn btn-sm btn-export" onClick={onExportCsv}>
-            ⬇ CSV
+            {t('grid.exportCsv')}
           </button>
           <button type="button" className="btn btn-sm btn-export" onClick={onExportXlsx}>
-            ⬇ Excel
+            {t('grid.exportExcel')}
           </button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={onExportJsonl}>
-            ⬇ JSONL
+            {t('grid.exportJsonl')}
           </button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={onCopyAll}>
-            Copy
+            {t('grid.copy')}
           </button>
         </div>
       </div>
@@ -272,11 +286,11 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <div className="excel-empty">
           {!hasActiveTab ? (
             <p>
-              Open an <strong>HTTP/HTTPS</strong> page in your browser, then click the OpenScrape icon.
+              <Trans i18nKey="grid.emptyNoTab" components={{ strong: <strong /> }} />
             </p>
           ) : (
             <p>
-              No repeating table or list detected. Click <strong>Pick element</strong> to select items manually.
+              <Trans i18nKey="grid.emptyNoPreview" components={{ strong: <strong /> }} />
             </p>
           )}
         </div>
@@ -289,7 +303,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               columnDefs={columnDefs}
               defaultColDef={defaultColDef}
               gridOptions={gridOptions}
-              overlayNoRowsTemplate="<span class='muted'>No rows extracted yet.</span>"
+              localeText={i18n.language === 'bn' ? AG_GRID_LOCALE_BN : undefined}
+              overlayNoRowsTemplate={`<span class='muted'>${t('grid.noRowsOverlay')}</span>`}
             />
           </div>
         </div>

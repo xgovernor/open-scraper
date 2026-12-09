@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   ConnectionStatus,
   FieldDef,
@@ -7,7 +8,7 @@ import type {
   SessionState,
   TargetTab
 } from '../../../shared/types';
-import { formatDuration, type AdvancedSettings, type UiCrawlMode } from '../hooks/useScraperEngine';
+import type { AdvancedSettings, UiCrawlMode } from '../hooks/useScraperEngine';
 
 interface HeroSectionProps {
   activeTab: TargetTab | null;
@@ -70,14 +71,22 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onRemoveField,
   onSaveDraft
 }) => {
-  const pageTitle = activeTab?.title || activeTab?.url || 'No active page';
-  const pageUrl = activeTab?.url || 'Open an HTTP or HTTPS page in your browser to begin.';
+  const { t } = useTranslation();
+  const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
+  const pageUrl = activeTab?.url || t('hero.openHttpPrompt');
+
+  const formatElapsed = (seconds: number): string => {
+    const s = Math.max(0, seconds);
+    if (s < 60) return t('hero.durationSeconds', { seconds: s });
+    const mins = Math.floor(s / 60);
+    return t('hero.durationMinutesSeconds', { minutes: mins, seconds: s % 60 });
+  };
 
   return (
     <header className="hero">
       <div className="hero-top">
         <div className="hero-brand">
-          <span className="eyebrow">OpenScrape</span>
+          <span className="eyebrow">{t('app.name')}</span>
           <span className="hero-url" title={activeTab?.url ?? ''}>
             {pageUrl}
           </span>
@@ -87,9 +96,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           <button
             type="button"
             className="pill-icon-btn"
-            aria-label="Extension settings"
+            aria-label={t('hero.settingsAria')}
             aria-expanded={settingsOpen}
-            title="Extension settings"
+            title={t('hero.settingsAria')}
             onClick={onToggleSettings}
           >
             <svg
@@ -123,15 +132,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               disabled={!currentPreview}
               onClick={onStartOrResume}
             >
-              {isPaused ? '▶ Resume' : '▶ Start scraping'}
+              {isPaused ? t('hero.resume') : t('hero.startScraping')}
             </button>
           ) : (
             <>
               <button type="button" className="btn" onClick={onPause}>
-                ⏸ Pause
+                {t('hero.pause')}
               </button>
               <button type="button" className="btn" onClick={onStop}>
-                ⏹ Stop
+                {t('hero.stop')}
               </button>
             </>
           )}
@@ -144,13 +153,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             disabled={isRunning || detectedCount <= 1}
             onClick={onTryAnotherTable}
           >
-            {detectedCount > 1 ? `Try another table (${candidateIndex + 1}/${detectedCount})` : 'Try another table'}
+            {detectedCount > 1
+              ? t('hero.tryAnotherTableCount', { current: candidateIndex + 1, total: detectedCount })
+              : t('hero.tryAnotherTable')}
           </button>
           <button type="button" className="btn" disabled={isRunning} onClick={onStartPicker}>
-            Pick element
+            {t('hero.pickElement')}
           </button>
           <button type="button" className="btn" disabled={isRunning} onClick={onPickNext}>
-            Locate "Next"
+            {t('hero.locateNext')}
           </button>
         </div>
 
@@ -161,26 +172,26 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           aria-expanded={advancedOpen}
           onClick={onToggleAdvanced}
         >
-          ⚙ Advanced options
+          {t('hero.advancedOptions')}
         </button>
       </div>
 
       <div className="hero-meta">
         <div className="stats-inline">
           <span>
-            Pages: <strong>{activeSession?.totals.pagesVisited ?? 0}</strong>
+            {t('hero.stats.pages')} <strong>{activeSession?.totals.pagesVisited ?? 0}</strong>
           </span>
           <span>
-            Rows saved: <strong>{activeSession?.totals.rowsSaved ?? 0}</strong>
+            {t('hero.stats.rowsSaved')} <strong>{activeSession?.totals.rowsSaved ?? 0}</strong>
           </span>
           <span>
-            Extracted: <strong>{activeSession?.totals.rowsExtracted ?? 0}</strong>
+            {t('hero.stats.extracted')} <strong>{activeSession?.totals.rowsExtracted ?? 0}</strong>
           </span>
           <span>
-            Duplicates: <strong>{activeSession?.totals.duplicates ?? 0}</strong>
+            {t('hero.stats.duplicates')} <strong>{activeSession?.totals.duplicates ?? 0}</strong>
           </span>
           <span>
-            Time: <strong>{formatDuration(elapsedSeconds)}</strong>
+            {t('hero.stats.time')} <strong>{formatElapsed(elapsedSeconds)}</strong>
           </span>
         </div>
         <p className="hero-message" title={runMessage}>
@@ -192,21 +203,21 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         <div className="advanced-drawer">
           <div className="form-grid">
             <label>
-              Mode
+              {t('hero.advanced.mode')}
               <select
                 className="select"
                 value={settings.mode}
                 onChange={(e) => onUpdateSettings({ mode: e.target.value as UiCrawlMode })}
               >
-                <option value="single-page">Current page</option>
-                <option value="url-range">URL range</option>
-                <option value="next-button">Next button</option>
-                <option value="infinite-scroll">Infinite scroll</option>
+                <option value="single-page">{t('hero.advanced.modes.singlePage')}</option>
+                <option value="url-range">{t('hero.advanced.modes.urlRange')}</option>
+                <option value="next-button">{t('hero.advanced.modes.nextButton')}</option>
+                <option value="infinite-scroll">{t('hero.advanced.modes.infiniteScroll')}</option>
               </select>
             </label>
 
             <label>
-              Session name
+              {t('hero.advanced.sessionName')}
               <input
                 className="input"
                 value={settings.sessionName}
@@ -216,10 +227,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
             {settings.mode === 'url-range' && (
               <label>
-                URL template
+                {t('hero.advanced.urlTemplate')}
                 <input
                   className="input"
-                  placeholder="https://example.com/page/{1..10}"
+                  placeholder={t('hero.advanced.urlTemplatePlaceholder')}
                   value={settings.urlTemplate}
                   onChange={(e) => onUpdateSettings({ urlTemplate: e.target.value })}
                 />
@@ -228,10 +239,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
             {settings.mode === 'next-button' && (
               <label>
-                Next selector
+                {t('hero.advanced.nextSelector')}
                 <input
                   className="input input-mono"
-                  placeholder="a.next, button[rel=next]"
+                  placeholder={t('hero.advanced.nextSelectorPlaceholder')}
                   value={settings.nextSelector}
                   onChange={(e) => onUpdateSettings({ nextSelector: e.target.value })}
                 />
@@ -239,7 +250,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             )}
 
             <label>
-              Min delay (ms)
+              {t('hero.advanced.minDelay')}
               <input
                 className="input"
                 type="number"
@@ -250,7 +261,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </label>
 
             <label>
-              Jitter (ms)
+              {t('hero.advanced.jitter')}
               <input
                 className="input"
                 type="number"
@@ -261,7 +272,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </label>
 
             <label>
-              Timeout (ms)
+              {t('hero.advanced.timeout')}
               <input
                 className="input"
                 type="number"
@@ -272,7 +283,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </label>
 
             <label>
-              Max retries
+              {t('hero.advanced.maxRetries')}
               <input
                 className="input"
                 type="number"
@@ -283,7 +294,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </label>
 
             <label>
-              Max pages / scrolls
+              {t('hero.advanced.maxPages')}
               <input
                 className="input"
                 type="number"
@@ -294,13 +305,13 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </label>
 
             <label>
-              Dedupe key
+              {t('hero.advanced.dedupeKey')}
               <select
                 className="select"
                 value={settings.dedupeKeyFieldId}
                 onChange={(e) => onUpdateSettings({ dedupeKeyFieldId: e.target.value })}
               >
-                <option value="">None</option>
+                <option value="">{t('hero.advanced.dedupeNone')}</option>
                 {draftFields.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name || f.id}
@@ -311,16 +322,18 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           </div>
 
           <details className="details">
-            <summary>Column selectors &amp; draft ({currentPreview?.itemSelector || '-'})</summary>
+            <summary>
+              {t('hero.advanced.columnSelectorsSummary', { selector: currentPreview?.itemSelector || '-' })}
+            </summary>
             <div className="details-body">
               <div className="fields-table-wrap">
                 <table className="fields-table">
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Kind</th>
-                      <th>Selector</th>
-                      <th>Attribute</th>
+                      <th>{t('hero.advanced.tableHeaders.name')}</th>
+                      <th>{t('hero.advanced.tableHeaders.kind')}</th>
+                      <th>{t('hero.advanced.tableHeaders.selector')}</th>
+                      <th>{t('hero.advanced.tableHeaders.attribute')}</th>
                       <th />
                     </tr>
                   </thead>
@@ -340,10 +353,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                             value={field.kind}
                             onChange={(e) => onUpdateField(field.id, { kind: e.target.value as FieldKind })}
                           >
-                            <option value="text">Text</option>
-                            <option value="link">Link</option>
-                            <option value="image">Image</option>
-                            <option value="attribute">Attribute</option>
+                            <option value="text">{t('hero.advanced.fieldKinds.text')}</option>
+                            <option value="link">{t('hero.advanced.fieldKinds.link')}</option>
+                            <option value="image">{t('hero.advanced.fieldKinds.image')}</option>
+                            <option value="attribute">{t('hero.advanced.fieldKinds.attribute')}</option>
                           </select>
                         </td>
                         <td>
@@ -356,7 +369,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         <td>
                           <input
                             className="input"
-                            placeholder={field.kind === 'attribute' ? 'e.g. alt, title' : ''}
+                            placeholder={field.kind === 'attribute' ? t('hero.advanced.attributePlaceholder') : ''}
                             value={field.attribute ?? ''}
                             onChange={(e) =>
                               onUpdateField(field.id, { attribute: e.target.value || undefined })
@@ -367,7 +380,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            title="Remove column"
+                            title={t('hero.advanced.removeColumn')}
                             onClick={() => onRemoveField(field.id)}
                           >
                             ×
@@ -380,11 +393,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               </div>
               <div className="row-actions">
                 <button type="button" className="btn btn-sm btn-secondary" onClick={onSaveDraft}>
-                  Save draft
+                  {t('hero.advanced.saveDraft')}
                 </button>
                 {draftStatus && <span className="muted small">{draftStatus}</span>}
                 <span className="muted small">
-                  Last checkpoint: {activeSession?.lastCheckpointAt ?? '-'}
+                  {t('hero.advanced.lastCheckpoint', { time: activeSession?.lastCheckpointAt ?? '-' })}
                   {activeSession?.lastError ? ` | ${activeSession.lastError}` : ''}
                 </span>
               </div>

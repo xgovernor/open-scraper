@@ -22,11 +22,26 @@ import type {
   DashboardToBackgroundMessage,
   Result
 } from '../shared/protocol';
-import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type SessionDraft, type TargetTab } from '../shared/types';
+import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type LanguageSetting, type SessionDraft, type TargetTab } from '../shared/types';
+import { resolveLanguage, translateDirect } from '../shared/i18n';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const DRAFT_KEY = 'local:sessionDraft';
 const SETTINGS_KEY = 'local:extensionSettings';
+
+let cachedLanguage: LanguageSetting | null = null;
+
+async function bgT(key: string, params?: Record<string, string | number>): Promise<string> {
+  if (cachedLanguage === null) {
+    try {
+      const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
+      cachedLanguage = saved?.language ?? DEFAULT_EXTENSION_SETTINGS.language;
+    } catch {
+      cachedLanguage = DEFAULT_EXTENSION_SETTINGS.language;
+    }
+  }
+  return translateDirect(resolveLanguage(cachedLanguage), key, params);
+}
 
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -104,10 +119,10 @@ async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<voi
 async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
   try {
     const response = await sendToTab(tabId, { type: 'CONTENT_PING' });
-    if (!isContentPong(response)) return { ok: false, error: 'Unexpected response from page script' };
+    if (!isContentPong(response)) return { ok: false, error: await bgT('background.unexpectedPageResponse') };
     return { ok: true, value: { result: { pageUrl: response.pageUrl, pageTitle: response.pageTitle } } };
   } catch (error) {
-    return { ok: false, error: `Could not connect to page: ${toErrorMessage(error)}` };
+    return { ok: false, error: await bgT('background.couldNotConnect', { error: toErrorMessage(error) }) };
   }
 }
 
@@ -140,7 +155,7 @@ async function runPicker<T>(
   tabId: number,
   mode: 'item' | 'next',
   contentMessage: BackgroundToContentMessage,
-  timeoutError: string,
+  timeoutErrorKey: string,
   mapSuccess: (message: Extract<ContentPickerResultMessage, { ok: true }>) => T | null
 ): Promise<Result<T>> {
   return await new Promise((resolve) => {
@@ -155,7 +170,7 @@ async function runPicker<T>(
       resolve(result);
     };
     timeout = setTimeout(() => {
-      finish({ ok: false, error: timeoutError });
+      void bgT(timeoutErrorKey).then((error) => finish({ ok: false, error }));
     }, 120000);
     const listener = (message: unknown) => {
       if (!isPickerResultMessage(message)) return;
@@ -170,28 +185,30 @@ async function runPicker<T>(
     browser.runtime.onMessage.addListener(listener);
     void sendToTab(tabId, contentMessage)
       .then(() => focusTab(tabId))
-      .catch((error) => {
-        finish({ ok: false, error: `Could not start element picker: ${toErrorMessage(error)}` });
+      .catch(async (error) => {
+        finish({ ok: false, error: await bgT('background.couldNotStartPicker', { error: toErrorMessage(error) }) });
       });
   });
 }
 
 async function startItemPicker(tabId: number): Promise<DashboardStartPickerResponse> {
+  const promptText = await bgT('picker.promptItem');
   return runPicker(
     tabId,
     'item',
-    { type: 'CONTENT_START_PICKER' },
-    'Selection timed out. Click an item on the page or press Esc, then try again.',
+    { type: 'CONTENT_START_PICKER', promptText },
+    'background.itemPickerTimeout',
     (msg) => (msg.preview ? { preview: msg.preview } : null)
   );
 }
 
 async function startNextPicker(tabId: number): Promise<DashboardPickNextResponse> {
+  const promptText = await bgT('picker.promptNext');
   return runPicker(
     tabId,
     'next',
-    { type: 'CONTENT_PICK_NEXT' },
-    '"Next" button selection timed out. Try again or enter a selector in Advanced options.',
+    { type: 'CONTENT_PICK_NEXT', promptText },
+    'background.nextPickerTimeout',
     (msg) => (msg.nextSelector ? { nextSelector: msg.nextSelector, nextDna: msg.nextDna } : null)
   );
 }
@@ -208,11 +225,15 @@ async function getDraft(): Promise<DashboardGetDraftResponse> {
 
 async function getSettings(): Promise<DashboardGetSettingsResponse> {
   const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
-  return { ok: true, value: { settings: { ...DEFAULT_EXTENSION_SETTINGS, ...(saved ?? {}) } } };
+  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...(saved ?? {}) };
+  cachedLanguage = merged.language;
+  return { ok: true, value: { settings: merged } };
 }
 
 async function saveSettings(settings: ExtensionSettings): Promise<DashboardSaveSettingsResponse> {
-  await storage.setItem(SETTINGS_KEY, { ...DEFAULT_EXTENSION_SETTINGS, ...settings });
+  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...settings };
+  cachedLanguage = merged.language;
+  await storage.setItem(SETTINGS_KEY, merged);
   return { ok: true, value: { saved: true } };
 }
 
@@ -300,7 +321,9 @@ async function clickNextInTab(
       if (!clickRes.value.changed) return clickRes;
     } catch (error) {
       const msg = toErrorMessage(error);
-      if (!isChannelClosedError(msg)) return { ok: false, error: `Could not click next: ${msg}` };
+      if (!isChannelClosedError(msg)) {
+        return { ok: false, error: await bgT('background.clickNextFailed', { error: msg }) };
+      }
       navigationObserved = true;
     }
 
@@ -365,7 +388,7 @@ async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
   if (!allowed) {
     return {
       ok: false,
-      error: 'Enable "Allow in Incognito" for OpenScrape in chrome://extensions to use incognito mode.'
+      error: await bgT('background.allowIncognito')
     };
   }
   const win = await browser.windows.create({
@@ -379,12 +402,12 @@ async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
     tab = tabs[0];
   }
   if (!tab || typeof tab.id !== 'number') {
-    return { ok: false, error: 'Could not open incognito window.' };
+    return { ok: false, error: await bgT('background.couldNotOpenIncognito') };
   }
   await waitForTabComplete(tab.id);
   const updated = await browser.tabs.get(tab.id);
   const target = tabToTarget(updated);
-  if (!target) return { ok: false, error: 'Incognito tab is unavailable.' };
+  if (!target) return { ok: false, error: await bgT('background.incognitoTabUnavailable') };
   return { ok: true, value: { tab: target } };
 }
 
@@ -398,7 +421,7 @@ async function navigateTab(tabId: number, url: string): Promise<DashboardNavigat
   await waitForTabComplete(tabId);
   const tab = await browser.tabs.get(tabId);
   const target = tabToTarget(tab);
-  if (!target) return { ok: false, error: 'Target tab is unavailable' };
+  if (!target) return { ok: false, error: await bgT('background.targetTabUnavailable') };
   return { ok: true, value: { tab: target } };
 }
 
@@ -423,7 +446,7 @@ export default defineBackground(() => {
             if (typeof tab.id === 'number') await waitForTabComplete(tab.id);
             const updated = typeof tab.id === 'number' ? await browser.tabs.get(tab.id) : tab;
             const target = tabToTarget(updated);
-            if (!target) return { ok: false, error: 'Browser did not return a tab ID' };
+            if (!target) return { ok: false, error: await bgT('background.missingTabId') };
             return { ok: true, value: { tab: target } };
           } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
@@ -435,7 +458,7 @@ export default defineBackground(() => {
           maxRows: message.maxRows,
           highlight: message.highlight,
           detectNext: message.detectNext
-        }).catch((error) => ({ ok: false, error: `Auto-inspect failed: ${toErrorMessage(error)}` } as DashboardAutoInspectResponse));
+        }).catch(async (error) => ({ ok: false, error: await bgT('background.autoInspectFailed', { error: toErrorMessage(error) }) } as DashboardAutoInspectResponse));
       case 'DASHBOARD_HIGHLIGHT_SELECTOR':
         return sendToTab<DashboardHighlightResponse>(message.tabId, { type: 'CONTENT_HIGHLIGHT_SELECTOR', itemSelector: message.itemSelector })
           .catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardHighlightResponse));
@@ -450,24 +473,24 @@ export default defineBackground(() => {
           itemDna: message.itemDna,
           fields: message.fields,
           maxRows: message.maxRows
-        }).catch((error) => ({ ok: false, error: `Could not preview selection: ${toErrorMessage(error)}` } as DashboardPreviewSelectionResponse));
+        }).catch(async (error) => ({ ok: false, error: await bgT('background.previewFailed', { error: toErrorMessage(error) }) } as DashboardPreviewSelectionResponse));
       case 'DASHBOARD_EXTRACT_PAGE':
         return sendToTab<DashboardExtractPageResponse>(message.tabId, {
           type: 'CONTENT_EXTRACT_PAGE',
           itemSelector: message.itemSelector,
           itemDna: message.itemDna,
           fields: message.fields
-        }).catch((error) => ({ ok: false, error: `Could not extract page: ${toErrorMessage(error)}` } as DashboardExtractPageResponse));
+        }).catch(async (error) => ({ ok: false, error: await bgT('background.extractFailed', { error: toErrorMessage(error) }) } as DashboardExtractPageResponse));
       case 'DASHBOARD_CLICK_NEXT':
         return clickNextInTab(message.tabId, message.nextSelector, message.nextDna, message.itemSelector, message.itemDna, message.timeoutMs)
-          .catch((error) => ({ ok: false, error: `Could not click next: ${toErrorMessage(error)}` } as DashboardNextResponse));
+          .catch(async (error) => ({ ok: false, error: await bgT('background.clickNextFailed', { error: toErrorMessage(error) }) } as DashboardNextResponse));
       case 'DASHBOARD_SCROLL_NEXT':
         return sendToTab<DashboardNextResponse>(message.tabId, {
           type: 'CONTENT_SCROLL_NEXT',
           itemSelector: message.itemSelector,
           itemDna: message.itemDna,
           timeoutMs: message.timeoutMs
-        }).catch((error) => ({ ok: false, error: `Could not scroll: ${toErrorMessage(error)}` } as DashboardNextResponse));
+        }).catch(async (error) => ({ ok: false, error: await bgT('background.scrollFailed', { error: toErrorMessage(error) }) } as DashboardNextResponse));
       case 'DASHBOARD_SAVE_DRAFT':
         return saveDraft(message.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
       case 'DASHBOARD_GET_DRAFT':

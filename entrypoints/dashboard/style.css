@@ -153,7 +153,7 @@ html, body, #root {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-  text-align: right;
+  text-align: end;
   max-width: 520px;
   white-space: nowrap;
   overflow: hidden;
@@ -346,7 +346,7 @@ html, body, #root {
 .fields-table td {
   border: 1px solid var(--grid-line);
   padding: 4px 6px;
-  text-align: left;
+  text-align: start;
 }
 
 .fields-table th {
@@ -601,7 +601,7 @@ html, body, #root {
     margin-left: 0;
   }
   .hero-message {
-    text-align: left;
+    text-align: start;
   }
   .settings-grid {
     grid-template-columns: 1fr;
@@ -787,4 +787,19 @@ html, body, #root {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.settings-group-full {
+  grid-column: 1 / -1;
+}
+
+.setting-lang-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.setting-lang-row .setting-field {
+  min-width: 220px;
 }

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { CsvDelimiter, ExtensionSettings } from '../../../shared/types';
+import { Trans, useTranslation } from 'react-i18next';
+import { SUPPORTED_LANGUAGES } from '../../../shared/i18n';
+import type { CsvDelimiter, ExtensionSettings, LanguageSetting } from '../../../shared/types';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -30,6 +32,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 }) => {
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
+  const { t } = useTranslation();
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawerHeight, setDrawerHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
@@ -118,13 +121,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         style={drawerHeight !== null ? { height: `${drawerHeight}px`, maxHeight: '92vh' } : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Extension settings"
+        aria-label={t('settings.dialogAria')}
       >
         <div
           className="settings-resize-handle"
           role="separator"
           aria-orientation="horizontal"
-          title="Drag to resize settings panel (double-click to reset)"
+          title={t('settings.resizeHandle')}
           onPointerDown={handleResizeStart}
           onDoubleClick={() => setDrawerHeight(null)}
         >
@@ -132,12 +135,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         <div className="settings-header">
-          <h2>Extension Settings</h2>
+          <h2>{t('settings.title')}</h2>
           <div className="settings-header-actions">
             <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>
-              Reset defaults
+              {t('settings.resetDefaults')}
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" aria-label="Close settings" onClick={onClose}>
+            <button type="button" className="btn btn-sm btn-ghost" aria-label={t('settings.close')} onClick={onClose}>
               ✕
             </button>
           </div>
@@ -145,15 +148,37 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
         <div className="settings-body">
           <div className="settings-grid">
+            <section className="settings-group settings-group-full">
+              <h3>{t('settings.languageGroup')}</h3>
+              <div className="setting-lang-row">
+                <label className="setting-field">
+                  <span>{t('settings.languageLabel')}</span>
+                  <select
+                    className="select"
+                    value={settings.language}
+                    onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
+                  >
+                    <option value="auto">{t('settings.languageAuto')}</option>
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="muted small">{t('settings.languageHint')}</span>
+              </div>
+            </section>
+
             <section className="settings-group">
-              <h3>Inspection &amp; Selection</h3>
+              <h3>{t('settings.inspectionGroup')}</h3>
               <label className="setting-check">
                 <input
                   type="checkbox"
                   checked={settings.autoInspectOnOpen}
                   onChange={(e) => onUpdate({ autoInspectOnOpen: e.target.checked })}
                 />
-                <span>Auto-inspect active page on open</span>
+                <span>{t('settings.autoInspectOnOpen')}</span>
               </label>
               <label className="setting-check">
                 <input
@@ -161,7 +186,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.highlightOnInspect}
                   onChange={(e) => onUpdate({ highlightOnInspect: e.target.checked })}
                 />
-                <span>Highlight detected items on page</span>
+                <span>{t('settings.highlightOnInspect')}</span>
               </label>
               <label className="setting-check">
                 <input
@@ -169,28 +194,28 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.autoDetectNext}
                   onChange={(e) => onUpdate({ autoDetectNext: e.target.checked })}
                 />
-                <span>Auto-detect &quot;Next&quot; button during inspection</span>
+                <span>{t('settings.autoDetectNext')}</span>
               </label>
               <label className="setting-field">
-                <span>Preview row limit</span>
+                <span>{t('settings.previewRowLimit')}</span>
                 <select
                   className="select"
                   value={settings.maxPreviewRows}
                   onChange={(e) => onUpdate({ maxPreviewRows: Number(e.target.value) })}
                 >
-                  <option value={25}>25 rows</option>
-                  <option value={50}>50 rows</option>
-                  <option value={100}>100 rows</option>
-                  <option value={250}>250 rows</option>
+                  <option value={25}>{t('settings.previewRowsOption', { count: 25 })}</option>
+                  <option value={50}>{t('settings.previewRowsOption', { count: 50 })}</option>
+                  <option value={100}>{t('settings.previewRowsOption', { count: 100 })}</option>
+                  <option value={250}>{t('settings.previewRowsOption', { count: 250 })}</option>
                 </select>
               </label>
             </section>
 
             <section className="settings-group">
-              <h3>Default Crawl &amp; Safety</h3>
+              <h3>{t('settings.crawlGroup')}</h3>
               <div className="setting-row-2">
                 <label className="setting-field">
-                  <span>Default delay (ms)</span>
+                  <span>{t('settings.defaultDelay')}</span>
                   <input
                     className="input"
                     type="number"
@@ -200,7 +225,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   />
                 </label>
                 <label className="setting-field">
-                  <span>Default jitter (ms)</span>
+                  <span>{t('settings.defaultJitter')}</span>
                   <input
                     className="input"
                     type="number"
@@ -210,7 +235,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   />
                 </label>
                 <label className="setting-field">
-                  <span>Default timeout (ms)</span>
+                  <span>{t('settings.defaultTimeout')}</span>
                   <input
                     className="input"
                     type="number"
@@ -220,7 +245,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   />
                 </label>
                 <label className="setting-field">
-                  <span>Default max retries</span>
+                  <span>{t('settings.defaultMaxRetries')}</span>
                   <input
                     className="input"
                     type="number"
@@ -236,7 +261,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.stopOnBlock}
                   onChange={(e) => onUpdate({ stopOnBlock: e.target.checked })}
                 />
-                <span>Stop on CAPTCHA, access block, or login wall</span>
+                <span>{t('settings.stopOnBlock')}</span>
               </label>
               <label className="setting-check">
                 <input
@@ -244,40 +269,40 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.sandboxIncognito}
                   onChange={(e) => onUpdate({ sandboxIncognito: e.target.checked })}
                 />
-                <span>Scrape in incognito window (isolated session, no cookies)</span>
+                <span>{t('settings.sandboxIncognito')}</span>
               </label>
               <div className="setting-hint-row">
                 <span className={`pill ${incognitoAllowed ? 'pill-connected' : 'pill-connecting'}`}>
-                  {incognitoAllowed ? 'Incognito access: Allowed' : 'Incognito access: Disabled'}
+                  {incognitoAllowed ? t('settings.incognitoAllowed') : t('settings.incognitoDisabled')}
                 </span>
                 {!incognitoAllowed && (
                   <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenExtensionSettings}>
-                    Configure in chrome://extensions
+                    {t('settings.configureExtensions')}
                   </button>
                 )}
               </div>
             </section>
 
             <section className="settings-group">
-              <h3>Export &amp; Formatting</h3>
+              <h3>{t('settings.exportGroup')}</h3>
               <div className="setting-row-2">
                 <label className="setting-field">
-                  <span>CSV delimiter</span>
+                  <span>{t('settings.csvDelimiter')}</span>
                   <select
                     className="select"
                     value={settings.csvDelimiter}
                     onChange={(e) => onUpdate({ csvDelimiter: e.target.value as CsvDelimiter })}
                   >
-                    <option value=",">Comma (,)</option>
-                    <option value=";">Semicolon (;)</option>
-                    <option value={'\t'}>Tab (\t)</option>
+                    <option value=",">{t('settings.delimiterComma')}</option>
+                    <option value=";">{t('settings.delimiterSemicolon')}</option>
+                    <option value={'\t'}>{t('settings.delimiterTab')}</option>
                   </select>
                 </label>
                 <label className="setting-field">
-                  <span>Empty cell placeholder</span>
+                  <span>{t('settings.emptyPlaceholderLabel')}</span>
                   <input
                     className="input"
-                    placeholder="Empty"
+                    placeholder={t('settings.emptyPlaceholderInput')}
                     value={settings.emptyCellValue}
                     onChange={(e) => onUpdate({ emptyCellValue: e.target.value })}
                   />
@@ -289,7 +314,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.csvIncludeBom}
                   onChange={(e) => onUpdate({ csvIncludeBom: e.target.checked })}
                 />
-                <span>Include UTF-8 BOM in CSV (for Excel)</span>
+                <span>{t('settings.csvIncludeBom')}</span>
               </label>
               <label className="setting-check">
                 <input
@@ -297,16 +322,23 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   checked={settings.includeSourceUrl}
                   onChange={(e) => onUpdate({ includeSourceUrl: e.target.checked })}
                 />
-                <span>Include sourceUrl column</span>
+                <span>{t('settings.includeSourceUrl')}</span>
               </label>
             </section>
 
             <section className="settings-group">
-              <h3>Local Storage</h3>
+              <h3>{t('settings.storageGroup')}</h3>
               <p className="muted small" style={{ margin: 0 }}>
-                Stored locally: <strong>{storageSummary.sessions}</strong>{' '}
-                {storageSummary.sessions === 1 ? 'session' : 'sessions'},{' '}
-                <strong>{storageSummary.rows}</strong> {storageSummary.rows === 1 ? 'row' : 'rows'}.
+                <Trans
+                  i18nKey="settings.storageSummary"
+                  values={{
+                    sessions: storageSummary.sessions,
+                    sessionLabel: t('units.sessionWord', { count: storageSummary.sessions }),
+                    rows: storageSummary.rows,
+                    rowLabel: t('units.rowWord', { count: storageSummary.rows })
+                  }}
+                  components={{ strong: <strong /> }}
+                />
               </p>
               <div className="row-actions">
                 {!confirmClear ? (
@@ -316,7 +348,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     disabled={isRunning || (storageSummary.sessions === 0 && storageSummary.rows === 0)}
                     onClick={() => setConfirmClear(true)}
                   >
-                    Clear scrape history
+                    {t('settings.clearHistory')}
                   </button>
                 ) : (
                   <>
@@ -328,10 +360,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         void onClearHistory().then(() => setConfirmClear(false));
                       }}
                     >
-                      Confirm clear
+                      {t('settings.confirmClear')}
                     </button>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmClear(false)}>
-                      Cancel
+                      {t('settings.cancel')}
                     </button>
                   </>
                 )}

@@ -28,8 +28,8 @@ export type BackgroundToContentMessage =
   | { type: 'CONTENT_PING' }
   | { type: 'CONTENT_AUTO_INSPECT'; maxRows?: number; highlight?: boolean; detectNext?: boolean }
   | { type: 'CONTENT_HIGHLIGHT_SELECTOR'; itemSelector: string }
-  | { type: 'CONTENT_START_PICKER' }
-  | { type: 'CONTENT_PICK_NEXT' }
+  | { type: 'CONTENT_START_PICKER'; promptText?: string }
+  | { type: 'CONTENT_PICK_NEXT'; promptText?: string }
   | { type: 'CONTENT_PREVIEW_SELECTION'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
   | { type: 'CONTENT_EXTRACT_PAGE'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
   | { type: 'CONTENT_PAGE_SNAPSHOT'; itemSelector: string; itemDna?: ContainerDna }

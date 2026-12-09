@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "OpenScrape"
+  },
+  "extDescription": {
+    "message": "Local-first, resumable web scraper for tables and lists"
+  },
+  "actionTitle": {
+    "message": "Open OpenScrape"
+  }
+}
