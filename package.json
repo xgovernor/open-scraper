@@ -16,6 +16,7 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4",
     "wxt": "^0.20.6"

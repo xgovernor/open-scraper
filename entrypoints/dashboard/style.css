@@ -52,3 +52,15 @@ dd { margin: 0; font-size: 13px; word-break: break-word; }
   .grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.inline-label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.select, .input { border: 1px solid #c8d5cd; border-radius: 8px; padding: 8px 10px; font-size: 13px; background: #fff; color: var(--ink); }
+.input { width: 100%; min-width: 120px; }
+.input-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; }
+.fields-table, .preview-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fields-table th, .fields-table td, .preview-table th, .preview-table td { padding: 8px 10px; border-bottom: 1px solid #e6ece8; text-align: left; vertical-align: top; }
+.fields-table th, .preview-table th { background: #f7faf8; font-size: 12px; color: var(--muted); position: sticky; top: 0; }
+.preview-table td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn-small { padding: 6px 8px; font-size: 12px; }
+h3 { margin: 8px 0; font-size: 15px; }
