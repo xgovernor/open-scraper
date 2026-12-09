@@ -704,7 +704,7 @@ body {
 }
 
 .ag-header-name-input:hover {
-  background: rgba(255, 255, 255, 0.75);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
   border-color: var(--control-border);
 }
 
@@ -745,7 +745,7 @@ body {
 }
 
 .col-remove-btn:hover {
-  background: #fdecec;
+  background: var(--err-soft);
   color: var(--err);
 }
 
@@ -781,14 +781,14 @@ body {
 }
 
 .ag-add-col-cell {
-  background: #fafcfa !important;
+  background: var(--surface-soft) !important;
 }
 
 /* Top vertical resize handle */
 .sheet-resize-handle {
   height: 10px;
   width: 100%;
-  background: #f3f6f4;
+  background: var(--grid-header-bg);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   cursor: ns-resize;
@@ -802,14 +802,14 @@ body {
 
 .sheet-resize-handle:hover,
 .sheet-section.is-resizing .sheet-resize-handle {
-  background: #e5efe9;
+  background: var(--surface-softer);
 }
 
 .sheet-resize-grip {
   width: 40px;
   height: 3px;
   border-radius: 999px;
-  background: #b7c6bc;
+  background: var(--control-border);
 }
 
 .sheet-resize-handle:hover .sheet-resize-grip,
