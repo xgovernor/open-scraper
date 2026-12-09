@@ -26,6 +26,7 @@ import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type Ex
 import { resolveLanguage, translateDirect } from '../shared/i18n';
 
 const DASHBOARD_PATH = '/dashboard.html';
+const LANDING_PATH = '/landing.html';
 const DRAFT_KEY = 'local:sessionDraft';
 const SETTINGS_KEY = 'local:extensionSettings';
 
@@ -455,6 +456,11 @@ async function navigateTab(tabId: number, url: string): Promise<DashboardNavigat
 }
 
 export default defineBackground(() => {
+  browser.runtime.onInstalled.addListener((details) => {
+    if (details.reason !== 'install') return;
+    void browser.tabs.create({ url: browser.runtime.getURL(LANDING_PATH) });
+  });
+
   browser.action.onClicked.addListener(() => {
     void openOrFocusDashboard();
   });
