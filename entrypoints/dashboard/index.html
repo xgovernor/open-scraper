@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenScrape Dashboard</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="header">
+        <div>
+          <p class="eyebrow">OpenScrape</p>
+          <h1>Dashboard</h1>
+          <p class="sub">Local-first scraper control plane (v1 scaffold)</p>
+        </div>
+        <div id="status-pill" class="pill pill-idle">Idle</div>
+      </header>
+
+      <main class="grid">
+        <section class="card">
+          <h2>Active tab</h2>
+          <p class="muted">Select the browser tab you want to scrape.</p>
+          <div class="row">
+            <button id="refresh-tab" class="btn">Refresh active tab</button>
+            <button id="open-benchmark" class="btn btn-secondary">Open benchmark page</button>
+          </div>
+          <dl class="meta">
+            <div><dt>Title</dt><dd id="tab-title">-</dd></div>
+            <div><dt>URL</dt><dd id="tab-url">-</dd></div>
+            <div><dt>Tab ID</dt><dd id="tab-id">-</dd></div>
+          </dl>
+        </section>
+
+        <section class="card">
+          <h2>Connection check</h2>
+          <p class="muted">Verifies dashboard -> background -> content-script roundtrip.</p>
+          <div class="row">
+            <button id="ping-tab" class="btn btn-primary">Ping content script</button>
+          </div>
+          <pre id="ping-result" class="result">No check yet.</pre>
+        </section>
+
+        <section class="card card-full">
+          <h2>Session (scaffold)</h2>
+          <p class="muted">Crawl engine is not implemented in ticket 01. This confirms the persistent control-plane shell.</p>
+          <div class="stats">
+            <div class="stat"><span class="label">Session status</span><span id="session-status" class="value">idle</span></div>
+            <div class="stat"><span class="label">Pages</span><span class="value">0</span></div>
+            <div class="stat"><span class="label">Rows saved</span><span class="value">0</span></div>
+            <div class="stat"><span class="label">Duplicates</span><span class="value">0</span></div>
+          </div>
+          <p class="footnote">Local-first defaults: no telemetry, no remote code, no backend.</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
