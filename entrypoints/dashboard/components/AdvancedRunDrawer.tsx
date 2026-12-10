@@ -4,18 +4,33 @@ import type { FieldDef, FieldKind, SelectionPreview, SessionState } from '../../
 import type { AdvancedSettings, UiCrawlMode } from '../hooks/useScraperEngine';
 import { BottomDrawer } from './BottomDrawer';
 
+
+function toNonNegativeInt(raw: string, fallback = 0): number {
+  if (raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.floor(value));
+}
+
 interface AdvancedRunDrawerProps {
   open: boolean;
   onClose: () => void;
   settings: AdvancedSettings;
   currentPreview: SelectionPreview | null;
   draftFields: FieldDef[];
+  detailFields: FieldDef[];
   draftStatus: string;
   activeSession: SessionState | null;
+  isRunning: boolean;
   onUpdateSettings: (patch: Partial<AdvancedSettings>) => void;
   onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveField: (fieldId: string) => void;
   onSaveDraft: () => void;
+  onSampleDetails: () => void;
+  onUpdateDetailField: (fieldId: string, patch: Partial<FieldDef>) => void;
+  onRemoveDetailField: (fieldId: string) => void;
+  onAddDetailField: () => void;
+  onResetDetailFields: () => void;
 }
 
 export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
@@ -24,12 +39,19 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
   settings,
   currentPreview,
   draftFields,
+  detailFields,
   draftStatus,
   activeSession,
+  isRunning,
   onUpdateSettings,
   onUpdateField,
   onRemoveField,
-  onSaveDraft
+  onSaveDraft,
+  onSampleDetails,
+  onUpdateDetailField,
+  onRemoveDetailField,
+  onAddDetailField,
+  onResetDetailFields
 }) => {
   const { t } = useTranslation();
 
@@ -97,7 +119,7 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               type="number"
               min={0}
               value={settings.delayMs}
-              onChange={(e) => onUpdateSettings({ delayMs: Number(e.target.value || 0) })}
+              onChange={(e) => onUpdateSettings({ delayMs: toNonNegativeInt(e.target.value) })}
             />
           </label>
 
@@ -108,7 +130,7 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               type="number"
               min={0}
               value={settings.jitterMs}
-              onChange={(e) => onUpdateSettings({ jitterMs: Number(e.target.value || 0) })}
+              onChange={(e) => onUpdateSettings({ jitterMs: toNonNegativeInt(e.target.value) })}
             />
           </label>
 
@@ -119,7 +141,8 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               type="number"
               min={1000}
               value={settings.timeoutMs}
-              onChange={(e) => onUpdateSettings({ timeoutMs: Number(e.target.value || 15000) })}
+              onChange={(e) => onUpdateSettings({ timeoutMs: toNonNegativeInt(e.target.value, 1000) })}
+              onBlur={() => { if (settings.timeoutMs < 1000) onUpdateSettings({ timeoutMs: 1000 }); }}
             />
           </label>
 
@@ -130,7 +153,7 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               type="number"
               min={0}
               value={settings.maxRetries}
-              onChange={(e) => onUpdateSettings({ maxRetries: Number(e.target.value || 0) })}
+              onChange={(e) => onUpdateSettings({ maxRetries: toNonNegativeInt(e.target.value) })}
             />
           </label>
 
@@ -141,7 +164,8 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               type="number"
               min={1}
               value={settings.maxPages}
-              onChange={(e) => onUpdateSettings({ maxPages: Number(e.target.value || 1) })}
+              onChange={(e) => onUpdateSettings({ maxPages: toNonNegativeInt(e.target.value, 1) })}
+              onBlur={() => { if (settings.maxPages < 1) onUpdateSettings({ maxPages: 1 }); }}
             />
           </label>
 
@@ -160,7 +184,78 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               ))}
             </select>
           </label>
+
+          {settings.scrapeMode === 'details' && (
+            <>
+              <label>
+                {t('hero.advanced.detailUrlColumn')}
+                <select
+                  className="select"
+                  disabled={isRunning}
+                  value={settings.detailUrlFieldId}
+                  onChange={(e) => onUpdateSettings({ detailUrlFieldId: e.target.value })}
+                >
+                  <option value="">{t('hero.advanced.detailUrlPlaceholder')}</option>
+                  {draftFields.map((f) => (
+                    <option key={f.id} value={f.id}>{f.name || f.id}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('hero.advanced.samplePages')}
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={10}
+                  disabled={isRunning}
+                  value={settings.detailSampleCount}
+                  onChange={(e) => onUpdateSettings({ detailSampleCount: Math.max(1, Math.min(10, toNonNegativeInt(e.target.value, 1))) })}
+                />
+              </label>
+            </>
+          )}
         </div>
+
+        {settings.scrapeMode === 'details' && (
+          <details className="details" open>
+            <summary>{t('hero.advanced.detailColumnsSummary', { count: detailFields.length })}</summary>
+            <div className="details-body">
+              <div style={{display:'flex', gap:8, alignItems:'center', flexWrap:'wrap'}}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onSampleDetails} disabled={isRunning || !currentPreview || !settings.detailUrlFieldId}>{t('hero.advanced.generateDetailColumns')}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onAddDetailField} disabled={isRunning}>{t('hero.advanced.addDetailColumn')}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDetailFields} disabled={isRunning}>{t('hero.advanced.clearDetailColumns')}</button>
+                <span className="muted" style={{fontSize:12}}>{t('hero.advanced.detailSampleHint', { count: settings.detailSampleCount })}</span>
+              </div>
+              <div className="fields-table-wrap">
+                <table className="fields-table">
+                  <thead><tr><th>{t('hero.advanced.tableHeaders.name')}</th><th>{t('hero.advanced.tableHeaders.kind')}</th><th>{t('hero.advanced.tableHeaders.selector')}</th><th>{t('hero.advanced.tableHeaders.attribute')}</th><th /></tr></thead>
+                  <tbody>
+                    {detailFields.length === 0 && (
+                      <tr><td colSpan={5} className="muted">{t('hero.advanced.noDetailColumns')}</td></tr>
+                    )}
+                    {detailFields.map((field) => (
+                      <tr key={field.id}>
+                        <td><input className="input" value={field.name} onChange={(e) => onUpdateDetailField(field.id, { name: e.target.value })} /></td>
+                        <td>
+                          <select className="select" value={field.kind} onChange={(e) => onUpdateDetailField(field.id, { kind: e.target.value as FieldKind })}>
+                            <option value="text">{t('hero.advanced.fieldKinds.text')}</option>
+                            <option value="link">{t('hero.advanced.fieldKinds.link')}</option>
+                            <option value="image">{t('hero.advanced.fieldKinds.image')}</option>
+                            <option value="attribute">{t('hero.advanced.fieldKinds.attribute')}</option>
+                          </select>
+                        </td>
+                        <td><input className="input input-mono" value={field.selector} onChange={(e) => onUpdateDetailField(field.id, { selector: e.target.value })} /></td>
+                        <td><input className="input" placeholder={field.kind === 'attribute' ? t('hero.advanced.attributePlaceholder') : ''} value={field.attribute ?? ''} onChange={(e) => onUpdateDetailField(field.id, { attribute: e.target.value || undefined })} /></td>
+                        <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => onRemoveDetailField(field.id)}>{t('hero.advanced.remove')}</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+        )}
 
         <details className="details">
           <summary>

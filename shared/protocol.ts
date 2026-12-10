@@ -1,4 +1,4 @@
-import type { ContainerDna, ElementDna, ExtensionSettings, FieldDef, PageExtraction, PingResult, SelectionPreview, SessionConfig, SessionDraft, SessionState, TargetTab } from './types';
+import type { ContainerDna, ElementDna, ExtensionSettings, FieldDef, PageExtraction, PingResult, ScrapedRow, SelectionPreview, SessionConfig, SessionDraft, SessionState, TargetTab } from './types';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -13,6 +13,8 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_PICK_NEXT'; tabId: number }
   | { type: 'DASHBOARD_PREVIEW_SELECTION'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
   | { type: 'DASHBOARD_EXTRACT_PAGE'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
+  | { type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS'; tabId: number; maxFields?: number }
+  | { type: 'DASHBOARD_EXTRACT_DETAIL_PAGE'; tabId: number; fields: FieldDef[] }
   | { type: 'DASHBOARD_CLICK_NEXT'; tabId: number; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SCROLL_NEXT'; tabId: number; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SAVE_DRAFT'; draft: SessionDraft }
@@ -32,6 +34,8 @@ export type BackgroundToContentMessage =
   | { type: 'CONTENT_PICK_NEXT'; promptText?: string }
   | { type: 'CONTENT_PREVIEW_SELECTION'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
   | { type: 'CONTENT_EXTRACT_PAGE'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
+  | { type: 'CONTENT_SUGGEST_DETAIL_FIELDS'; maxFields?: number }
+  | { type: 'CONTENT_EXTRACT_DETAIL_PAGE'; fields: FieldDef[] }
   | { type: 'CONTENT_PAGE_SNAPSHOT'; itemSelector: string; itemDna?: ContainerDna }
   | { type: 'CONTENT_CLICK_NEXT'; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'CONTENT_SCROLL_NEXT'; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number };
@@ -62,6 +66,8 @@ export type DashboardStartPickerResponse = Result<{ preview: SelectionPreview }>
 export type DashboardPickNextResponse = Result<{ nextSelector: string; nextDna?: ElementDna }>;
 export type DashboardPreviewSelectionResponse = Result<{ preview: SelectionPreview }>;
 export type DashboardExtractPageResponse = Result<{ extraction: PageExtraction; blocked?: string }>;
+export type DashboardSuggestDetailFieldsResponse = Result<{ fields: FieldDef[]; pageUrl: string; pageTitle: string; blocked?: string }>;
+export type DashboardExtractDetailPageResponse = Result<{ extraction: { url: string; title: string; row: ScrapedRow }; blocked?: string }>;
 export type DashboardNextResponse = Result<{ changed: boolean; blocked?: string; url: string }>;
 export type DashboardSaveDraftResponse = Result<{ saved: true }>;
 export type DashboardGetDraftResponse = Result<{ draft: SessionDraft | null }>;

@@ -35,13 +35,19 @@ export const App: React.FC = () => {
           detectedCount={engine.detectedCandidates.length}
           candidateIndex={engine.candidateIndex}
           activeSession={engine.activeSession}
-          draftFields={engine.draftFields}
+          draftFields={engine.listDraftFields}
           isRunning={engine.isRunning}
           isPaused={engine.isPaused}
           elapsedSeconds={engine.elapsedSeconds}
           runMessage={engine.runMessage}
           recovery={engine.recovery}
           advancedOpen={advancedOpen}
+          scrapeMode={engine.settings.scrapeMode}
+          detailReady={engine.detailFields.length > 0 && Boolean(engine.settings.detailUrlFieldId)}
+          isSamplingDetails={engine.isSamplingDetails}
+          detailSamplingProgress={engine.detailSamplingProgress}
+          onScrapeModeChange={(mode) => engine.updateSettings({ scrapeMode: mode })}
+          onSampleDetails={() => void engine.sampleDetailFields()}
           onToggleAdvanced={() => setAdvancedOpen((prev) => !prev)}
           onStartOrResume={() => void engine.startOrResumeRun()}
           onPause={engine.pauseRun}
@@ -85,12 +91,19 @@ export const App: React.FC = () => {
         settings={engine.settings}
         currentPreview={engine.currentPreview}
         draftFields={engine.draftFields}
+        detailFields={engine.detailFields}
         draftStatus={engine.draftStatus}
         activeSession={engine.activeSession}
+        isRunning={engine.isRunning}
         onUpdateSettings={engine.updateSettings}
         onUpdateField={engine.updateField}
         onRemoveField={engine.removeField}
         onSaveDraft={() => void engine.saveDraft()}
+        onSampleDetails={() => void engine.sampleDetailFields()}
+        onUpdateDetailField={engine.updateDetailField}
+        onRemoveDetailField={engine.removeDetailField}
+        onAddDetailField={engine.addDetailField}
+        onResetDetailFields={engine.resetDetailFields}
       />
 
       <SettingsDrawer

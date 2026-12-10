@@ -53,6 +53,8 @@ export interface ContainerDna {
   primarySelector: string;
 }
 
+export type FieldSource = 'selector' | 'jsonld' | 'article-body';
+
 export interface FieldDef {
   id: string;
   name: string;
@@ -60,6 +62,12 @@ export interface FieldDef {
   selector: string;
   attribute?: string;
   dna?: ElementDna;
+  /** Alternative selectors for detail pages, tried in order when `selector` misses. */
+  fallbacks?: string[];
+  /** Where the value comes from. Defaults to `selector`. */
+  source?: FieldSource;
+  /** Dotted path used when `source` is `jsonld`. */
+  path?: string;
 }
 
 export interface ScrapedRow {
@@ -101,6 +109,13 @@ export interface CrawlConfig {
   maxScrollsPerPage: number;
 }
 
+export interface DetailConfig {
+  enabled: boolean;
+  urlFieldId: string;
+  fields: FieldDef[];
+  sampleCount: number;
+}
+
 export interface SessionConfig {
   mode: CrawlMode;
   name: string;
@@ -113,6 +128,7 @@ export interface SessionConfig {
   fields: FieldDef[];
   dedupeKeyFieldId: string | null;
   config: CrawlConfig;
+  detail?: DetailConfig;
 }
 
 export interface SessionTotals {
@@ -120,18 +136,25 @@ export interface SessionTotals {
   rowsExtracted: number;
   rowsSaved: number;
   duplicates: number;
+  detailsVisited: number;
+  detailsSaved: number;
+  detailsFailed: number;
 }
+
+export type RunPhase = 'list' | 'details';
 
 export interface SessionState {
   id: string;
   config: SessionConfig;
   status: SessionStatus;
+  phase?: RunPhase;
   createdAt: string;
   updatedAt: string;
   startedAt?: string;
   finishedAt?: string;
   currentUrl?: string;
   currentPageIndex: number;
+  detailCursor?: number;
   nextUrl?: string;
   totals: SessionTotals;
   lastError?: string;
@@ -145,6 +168,8 @@ export interface StoredRow {
   fingerprint: string;
   dedupeKey: string | null;
   data: ScrapedRow;
+  detailUrl?: string;
+  detailStatus?: 'pending' | 'done' | 'failed' | 'skipped';
   createdAt: string;
 }
 

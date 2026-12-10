@@ -143,6 +143,16 @@ export async function getAllSessionRows(sessionId: string): Promise<StoredRow[]>
   return rows;
 }
 
+export async function putRows(rows: StoredRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readwrite');
+  const store = tx.objectStore('rows');
+  for (const row of rows) store.put(row);
+  await txDone(tx);
+  db.close();
+}
+
 export async function countSessionRows(sessionId: string): Promise<number> {
   const db = await openDb();
   const tx = db.transaction('rows', 'readonly');

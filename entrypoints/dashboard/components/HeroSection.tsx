@@ -20,6 +20,12 @@ interface HeroSectionProps {
   runMessage: string;
   recovery: { reason: 'tab-closed' | 'blocked'; resumeUrl: string; message?: string } | null;
   advancedOpen: boolean;
+  scrapeMode: 'list' | 'details';
+  detailReady: boolean;
+  isSamplingDetails: boolean;
+  detailSamplingProgress: { current: number; total: number } | null;
+  onScrapeModeChange: (mode: 'list' | 'details') => void;
+  onSampleDetails: () => void;
   onToggleAdvanced: () => void;
   onStartOrResume: () => void;
   onPause: () => void;
@@ -42,6 +48,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   runMessage,
   recovery,
   advancedOpen,
+  scrapeMode,
+  detailReady,
+  isSamplingDetails,
+  detailSamplingProgress,
+  onScrapeModeChange,
+  onSampleDetails,
   onToggleAdvanced,
   onStartOrResume,
   onPause,
@@ -60,15 +72,34 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     return t('hero.durationMinutesSeconds', { minutes: mins, seconds: s % 60 });
   };
 
+  const detailsSetupNeeded = scrapeMode === 'details' && !detailReady && !isPaused && !isRunning;
   const primaryActionLabel = isRunning
     ? t('hero.pauseAria')
     : isPaused
       ? t('hero.resumeAria')
-      : t('hero.startAria');
+      : detailsSetupNeeded
+        ? (isSamplingDetails ? t('hero.samplingDetailPages') : t('hero.generateDetailColumns'))
+        : t('hero.startAria');
 
   return (
     <header className="hero">
       <div className="hero-player-deck">
+        <div className="scrape-mode-switch" role="group" aria-label={t('hero.listMode')}>
+          <span className={`scrape-mode-label${scrapeMode === 'list' ? ' is-active' : ''}`}>{t('hero.listMode')}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={scrapeMode === 'details'}
+            aria-label={t('hero.detailsMode')}
+            className={`mode-switch-btn${scrapeMode === 'details' ? ' is-on' : ''}`}
+            disabled={isRunning}
+            onClick={() => onScrapeModeChange(scrapeMode === 'list' ? 'details' : 'list')}
+          >
+            <span className="mode-switch-thumb" />
+          </button>
+          <span className={`scrape-mode-label${scrapeMode === 'details' ? ' is-active' : ''}`}>{t('hero.detailsMode')}</span>
+        </div>
+
         <h1 className="hero-title" title={activeTab ? pageTitle : ''}>
           {pageTitle}
         </h1>
@@ -106,19 +137,29 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           </div>
 
           <div className="player-center">
-            <div className={`play-ring${isRunning ? ' is-running' : isPaused ? ' is-paused' : ''}`}>
+            <div className={`play-ring${isRunning ? ' is-running' : isPaused ? ' is-paused' : detailsSetupNeeded ? ' is-setup' : ''}`}>
               <button
                 type="button"
                 className="play-disc-btn"
-                disabled={!isRunning && !currentPreview}
+                disabled={isSamplingDetails || (!isRunning && !currentPreview)}
                 aria-label={primaryActionLabel}
                 title={primaryActionLabel}
-                onClick={isRunning ? onPause : onStartOrResume}
+                onClick={isRunning ? onPause : detailsSetupNeeded ? onSampleDetails : onStartOrResume}
               >
-                {isRunning ? (
+                {isSamplingDetails ? (
+                  <svg className="spin-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" opacity="0.25" />
+                    <path d="M21 12a9 9 0 0 0-9-9" />
+                  </svg>
+                ) : isRunning ? (
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <rect x="6" y="5" width="4" height="14" rx="1.2" />
                     <rect x="14" y="5" width="4" height="14" rx="1.2" />
+                  </svg>
+                ) : detailsSetupNeeded ? (
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
                   </svg>
                 ) : (
                   <svg
@@ -134,6 +175,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 )}
               </button>
             </div>
+            {detailsSetupNeeded && detailSamplingProgress && (
+              <span className="sampling-progress">{detailSamplingProgress.current}/{detailSamplingProgress.total}</span>
+            )}
 
             {isRunning && (
               <button

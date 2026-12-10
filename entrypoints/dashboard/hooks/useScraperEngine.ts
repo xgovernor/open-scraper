@@ -34,6 +34,7 @@ import {
   type TargetTab
 } from '../../../shared/types';
 import { rowDedupeKey, rowFingerprint } from '../../../core/dedupe';
+import { mergeDetailFieldSamples } from '../../../core/detail';
 import { sleep } from '../../../core/scroll';
 import { expandUrlTemplate } from '../../../core/url-range';
 import {
@@ -43,6 +44,7 @@ import {
   getAllSessions,
   getSessionRows,
   getStorageSummary,
+  putRows,
   putSession
 } from '../../../storage/db';
 import {
@@ -58,8 +60,11 @@ import notificationSoundUrl from '../../../assets/universfield-new-notification-
 
 export type UiCrawlMode = CrawlMode | 'single-page';
 
+export type ScrapeMode = 'list' | 'details';
+
 export interface AdvancedSettings {
   mode: UiCrawlMode;
+  scrapeMode: ScrapeMode;
   sessionName: string;
   urlTemplate: string;
   nextSelector: string;
@@ -69,10 +74,13 @@ export interface AdvancedSettings {
   maxRetries: number;
   maxPages: number;
   dedupeKeyFieldId: string;
+  detailUrlFieldId: string;
+  detailSampleCount: number;
 }
 
 const DEFAULT_SETTINGS: AdvancedSettings = {
   mode: 'single-page',
+  scrapeMode: 'list',
   sessionName: 'openscrape-run',
   urlTemplate: '',
   nextSelector: '',
@@ -81,7 +89,9 @@ const DEFAULT_SETTINGS: AdvancedSettings = {
   timeoutMs: 15000,
   maxRetries: 3,
   maxPages: 5000,
-  dedupeKeyFieldId: ''
+  dedupeKeyFieldId: '',
+  detailUrlFieldId: '',
+  detailSampleCount: 5
 };
 
 function uid(): string {
@@ -100,16 +110,30 @@ function jsonlName(session: SessionState): string {
   return `openscrape-${session.id}.jsonl`;
 }
 
+function ensureTotals(totals?: Partial<SessionState['totals']> | null): SessionState['totals'] {
+  return {
+    pagesVisited: totals?.pagesVisited ?? 0,
+    rowsExtracted: totals?.rowsExtracted ?? 0,
+    rowsSaved: totals?.rowsSaved ?? 0,
+    duplicates: totals?.duplicates ?? 0,
+    detailsVisited: totals?.detailsVisited ?? 0,
+    detailsSaved: totals?.detailsSaved ?? 0,
+    detailsFailed: totals?.detailsFailed ?? 0
+  };
+}
+
 function buildSession(config: SessionConfig): SessionState {
   const ts = nowIso();
   return {
     id: crypto.randomUUID(),
     config,
     status: 'idle',
+    phase: 'list',
     createdAt: ts,
     updatedAt: ts,
     currentPageIndex: 0,
-    totals: { pagesVisited: 0, rowsExtracted: 0, rowsSaved: 0, duplicates: 0 }
+    detailCursor: 0,
+    totals: ensureTotals()
   };
 }
 
@@ -143,6 +167,24 @@ function formatRuntimeError(t: TFunction, raw: string): string {
   if (raw === 'PICKER_CANCELLED') return t('picker.cancelled');
   if (raw === 'Invalid URL range') return t('messages.invalidUrlRange');
   return raw;
+}
+
+function normalizeDetailUrl(value: string, baseUrl: string): string | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, baseUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function getRowDetailUrl(row: ScrapedRow, fieldId: string, baseUrl: string): string | null {
+  if (!fieldId) return null;
+  return normalizeDetailUrl(row[fieldId] ?? '', baseUrl);
 }
 
 type LabelSpec = { render: (t: TFunction) => string };
@@ -185,6 +227,9 @@ export function useScraperEngine() {
   const [extensionSettings, setExtensionSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
   const [storageSummary, setStorageSummary] = useState<{ sessions: number; rows: number }>({ sessions: 0, rows: 0 });
+  const [detailFields, setDetailFields] = useState<FieldDef[]>([]);
+  const [isSamplingDetails, setIsSamplingDetails] = useState(false);
+  const [detailSamplingProgress, setDetailSamplingProgress] = useState<{ current: number; total: number } | null>(null);
 
   const activeTabRef = useRef<TargetTab | null>(null);
   const sandboxTabIdRef = useRef<number | null>(null);
@@ -192,6 +237,8 @@ export function useScraperEngine() {
   const tabLostRef = useRef(false);
   const currentPreviewRef = useRef<SelectionPreview | null>(null);
   const draftFieldsRef = useRef<FieldDef[]>([]);
+  const detailFieldsRef = useRef<FieldDef[]>([]);
+  detailFieldsRef.current = detailFields;
   const activeSessionRef = useRef<SessionState | null>(null);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
   const extensionSettingsRef = useRef<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
@@ -312,6 +359,14 @@ export function useScraperEngine() {
       if ('nextSelector' in patch && patch.nextSelector !== prev.nextSelector) {
         nextDnaRef.current = undefined;
       }
+      // Auto-pick detail URL only when entering details mode (or when no explicit detailUrlFieldId patch)
+      const patchTouchesDetailUrl = Object.prototype.hasOwnProperty.call(patch, 'detailUrlFieldId');
+      const switchedToDetails = Object.prototype.hasOwnProperty.call(patch, 'scrapeMode') && patch.scrapeMode === 'details';
+      if (next.scrapeMode === 'details' && !next.detailUrlFieldId && (!patchTouchesDetailUrl || switchedToDetails)) {
+        const preview = currentPreviewRef.current;
+        const linkField = preview?.fields.find((f) => f.kind === 'link') || preview?.fields.find((f) => /url|link/i.test(f.name));
+        if (linkField) next.detailUrlFieldId = linkField.id;
+      }
       settingsRef.current = next;
       return next;
     });
@@ -356,9 +411,13 @@ export function useScraperEngine() {
     setDraftFields(clonedDraft);
     setColumnsRevision((r) => r + 1);
     setSettings((prev) => {
+      const next = { ...prev };
       const shouldUpdateTemplate = !prev.urlTemplate.trim() || prev.urlTemplate === activeTabRef.current?.url;
-      if (!shouldUpdateTemplate) return prev;
-      const next = { ...prev, urlTemplate: preview.pageUrl };
+      if (shouldUpdateTemplate) next.urlTemplate = preview.pageUrl;
+      if (!next.detailUrlFieldId) {
+        const linkField = preview.fields.find((f) => f.kind === 'link') || preview.fields.find((f) => /url|link/i.test(f.name));
+        if (linkField) next.detailUrlFieldId = linkField.id;
+      }
       settingsRef.current = next;
       return next;
     });
@@ -771,6 +830,35 @@ export function useScraperEngine() {
     setRunMessage((tr) => tr('messages.columnsReset'));
   }, [originalFields, setRunMessage, syncFieldsToSession]);
 
+  const updateDetailField = useCallback((fieldId: string, patch: Partial<FieldDef>) => {
+    setDetailFields((prev) => {
+      const next = prev.map((f) => (f.id === fieldId ? { ...f, ...patch } : f));
+      detailFieldsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const removeDetailField = useCallback((fieldId: string) => {
+    setDetailFields((prev) => {
+      const next = prev.filter((f) => f.id !== fieldId);
+      detailFieldsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const addDetailField = useCallback(() => {
+    setDetailFields((prev) => {
+      const next = [...prev, { id: `detail_${uid()}`, name: `Detail ${prev.length + 1}`, kind: 'text' as const, selector: 'h1' }];
+      detailFieldsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const resetDetailFields = useCallback(() => {
+    detailFieldsRef.current = [];
+    setDetailFields([]);
+  }, []);
+
   const refreshPreview = useCallback(async () => {
     const tab = activeTabRef.current;
     const preview = currentPreviewRef.current;
@@ -792,6 +880,20 @@ export function useScraperEngine() {
     }
     currentPreviewRef.current = response.value.preview;
     setCurrentPreview(response.value.preview);
+    // keep detail URL default in sync
+    setSettings((prev) => {
+      if (prev.detailUrlFieldId && response.value.preview.fields.some((f) => f.id === prev.detailUrlFieldId)) return prev;
+      const linkField = response.value.preview.fields.find((f) => f.kind === 'link') || response.value.preview.fields.find((f) => /url|link/i.test(f.name));
+      if (!linkField) {
+        if (!prev.detailUrlFieldId) return prev;
+        const next = { ...prev, detailUrlFieldId: '' };
+        settingsRef.current = next;
+        return next;
+      }
+      const next = { ...prev, detailUrlFieldId: linkField.id };
+      settingsRef.current = next;
+      return next;
+    });
     setRunMessage((tr) =>
       tr('messages.previewRefreshed', { items: tr('units.item', { count: response.value.preview.itemCount }) })
     );
@@ -847,10 +949,13 @@ export function useScraperEngine() {
 
   const ensureExportFiles = async (session: SessionState) => {
     const opts = getExportOptions();
+    const exportFields = session.config.detail?.enabled
+      ? [...session.config.fields, ...(session.config.detail.fields || []).filter((f)=>!session.config.fields.some((x)=>x.id===f.id))]
+      : session.config.fields;
     const csv = await readTextFile(csvName(session));
     if (csv == null) {
       await clearFile(csvName(session));
-      await appendTextFile(csvName(session), csvHeaderLine(session.config.fields, opts));
+      await appendTextFile(csvName(session), csvHeaderLine(exportFields, opts));
     }
     const jsonl = await readTextFile(jsonlName(session));
     if (jsonl == null) await clearFile(jsonlName(session));
@@ -1012,6 +1117,7 @@ export function useScraperEngine() {
     sourceUrl: string,
     rows: Record<string, string>[]
   ) => {
+    session.totals = ensureTotals(session.totals);
     session.totals.rowsExtracted += rows.length;
     const toSave: StoredRow[] = [];
     for (const data of rows) {
@@ -1023,6 +1129,7 @@ export function useScraperEngine() {
       }
       seenFingerprintsRef.current.add(fingerprint);
       if (dedupeKey) seenDedupeKeysRef.current.add(dedupeKey);
+      const detailUrl = session.config.detail?.enabled ? getRowDetailUrl(data, session.config.detail.urlFieldId, sourceUrl) : null;
       toSave.push({
         sessionId: session.id,
         pageIndex,
@@ -1030,12 +1137,17 @@ export function useScraperEngine() {
         fingerprint,
         dedupeKey,
         data,
+        detailUrl: detailUrl || undefined,
+        detailStatus: session.config.detail?.enabled ? (detailUrl ? 'pending' : 'skipped') : undefined,
         createdAt: nowIso()
       });
     }
     const added = await addRows(toSave);
     session.totals.rowsSaved += added.saved;
-    await appendRowsToExports(session, toSave.slice(0, added.saved));
+    // For detail-enabled sessions, export after detail merge (phase 2). For list-only, export now.
+    if (!session.config.detail?.enabled) {
+      await appendRowsToExports(session, toSave.slice(0, added.saved));
+    }
   };
 
   const checkpoint = async (session: SessionState, pageIndex: number, url: string) => {
@@ -1073,6 +1185,121 @@ export function useScraperEngine() {
     await persistSession(session);
     setRunMessage((tr) => tr(paused ? 'messages.runPaused' : 'messages.runStopped'));
     playNotification();
+  };
+
+  const runDetailPhase = async (session: SessionState, tabId: number, isSandbox = false) => {
+    if (!session.config.detail?.enabled) return;
+    session.phase = 'details';
+    session.totals = ensureTotals(session.totals);
+    await persistSession(session);
+    const allRows = await getAllSessionRows(session.id);
+    allRows.sort((a, b) => (a.pageIndex - b.pageIndex) || a.createdAt.localeCompare(b.createdAt) || a.fingerprint.localeCompare(b.fingerprint));
+    const pending = allRows.filter((r) => r.detailStatus === 'pending' && r.detailUrl);
+    if (pending.length === 0) {
+      session.status = 'done';
+      session.finishedAt = nowIso();
+      session.lastError = undefined;
+      await persistSession(session);
+      setRunMessage((tr) => tr('messages.finishedSaved', { rows: tr('units.row', { count: session.totals.rowsSaved }) }));
+      return;
+    }
+
+    for (let i = 0; i < pending.length; i++) {
+      const interrupt = shouldStop();
+      if (interrupt) {
+        await handleInterrupt(session, interrupt);
+        return;
+      }
+      const row = pending[i];
+      const url = row.detailUrl!;
+      setRunMessage(`Scraping detail ${i + 1}/${pending.length}: ${url}`);
+      let success = false;
+      let attempt = 0;
+      while (attempt <= session.config.config.maxRetries && !success) {
+        try {
+          await navigateTo(tabId, url, !isSandbox);
+          await assertRunTabAlive(tabId);
+          await waitForReady(tabId, session.config.config.timeoutMs);
+          const res = await browser.runtime.sendMessage({
+            type: 'DASHBOARD_EXTRACT_DETAIL_PAGE',
+            tabId,
+            fields: session.config.detail.fields
+          }) as any;
+          if (!res?.ok) throw new Error(res?.error || 'Detail extraction failed');
+          if (extensionSettingsRef.current.stopOnBlock && res.value?.blocked) {
+            await checkpoint(session, session.currentPageIndex, res.value?.extraction?.url || url);
+            session.phase = 'details';
+            await markPausedForBlock(session, res.value.blocked, res.value?.extraction?.url || url, tabId, isSandbox);
+            return;
+          }
+          const detailData = (res.value?.extraction?.row || {}) as Record<string, string>;
+          const configuredFields = session.config.detail.fields || [];
+          const nonEmptyCount = configuredFields.filter(
+            (field) => String(detailData[field.id] ?? '').trim().length > 0
+          ).length;
+          if (configuredFields.length > 0 && nonEmptyCount === 0) {
+            throw new Error('No detail fields extracted from this page');
+          }
+          row.data = { ...row.data, ...detailData };
+          row.detailStatus = 'done';
+          row.detailUrl = res.value?.extraction?.url || url;
+          session.totals.detailsVisited++;
+          session.totals.detailsSaved++;
+          await putRows([row]);
+          session.detailCursor = i + 1;
+          session.currentUrl = row.detailUrl;
+          session.lastCheckpointAt = nowIso();
+          await persistSession(session);
+          const stored = await getSessionRows(session.id, 500);
+          setSessionRows(stored.map((r) => r.data));
+          success = true;
+        } catch (error) {
+          if (tabLostRef.current || isTabGoneError(error)) {
+            tabLostRef.current = true;
+            throw error;
+          }
+          attempt++;
+          const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
+          session.lastError = i18nInstance.t('messages.attemptFailed', { attempt, total: session.config.config.maxRetries + 1, error: msg });
+          await persistSession(session);
+          if (attempt > session.config.config.maxRetries) {
+            row.detailStatus = 'failed';
+            session.totals.detailsVisited++;
+            session.totals.detailsFailed++;
+            await putRows([row]);
+            session.detailCursor = i + 1;
+            await persistSession(session);
+            success = true; // move on
+          } else {
+            await interruptibleSleep(session.config.config.delayMs + attempt * 500);
+            if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
+          }
+        }
+      }
+      const interruptAfter = shouldStop();
+      if (interruptAfter) { await handleInterrupt(session, interruptAfter); return; }
+      const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
+      await interruptibleSleep(session.config.config.delayMs + jitter);
+    }
+
+    // rewrite export files with merged detail data
+    try {
+      const all = await getAllSessionRows(session.id);
+      const exportFields = [...session.config.fields, ...(session.config.detail.fields || []).filter((f)=>!session.config.fields.some((x)=>x.id===f.id))];
+      await clearFile(csvName(session));
+      await appendTextFile(csvName(session), csvHeaderLine(exportFields, getExportOptions()));
+      await appendTextFile(csvName(session), rowsToCsv(all, exportFields, false, getExportOptions()));
+      await clearFile(jsonlName(session));
+      await appendTextFile(jsonlName(session), rowsToJsonl(all, exportFields, getExportOptions()));
+    } catch {
+      // ignore export rewrite errors
+    }
+    session.status = 'done';
+    session.phase = 'details';
+    session.finishedAt = nowIso();
+    session.lastError = undefined;
+    await persistSession(session);
+    setRunMessage(`Finished. Saved ${session.totals.rowsSaved} rows, scraped ${session.totals.detailsSaved} detail pages.`);
   };
 
   const extractWithRetry = async (
@@ -1119,8 +1346,14 @@ export function useScraperEngine() {
       if (session.totals.pagesVisited >= session.config.config.maxPages) {
         session.status = 'done';
         session.finishedAt = nowIso();
+        session.lastError = undefined;
         await persistSession(session);
-        setRunMessage((tr) => tr('messages.finished'));
+        if (session.config.detail?.enabled) {
+          session.phase = 'details';
+          setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+        } else {
+          setRunMessage((tr) => tr('messages.finished'));
+        }
         return;
       }
       const url = urls[i];
@@ -1183,6 +1416,15 @@ export function useScraperEngine() {
         await interruptibleSleep(session.config.config.delayMs + jitter);
       }
     }
+    if (session.config.detail?.enabled) {
+      session.status = 'done';
+      session.phase = 'details';
+      session.lastError = undefined;
+      session.finishedAt = undefined;
+      await persistSession(session);
+      setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+      return;
+    }
     session.status = 'done';
     session.finishedAt = nowIso();
     session.lastError = undefined;
@@ -1223,14 +1465,22 @@ export function useScraperEngine() {
         repeatCount++;
         if (repeatCount >= 2) {
           session.status = 'done';
-          session.finishedAt = nowIso();
-          await persistSession(session);
-          setRunMessage((tr) =>
-            tr('messages.finishedAcrossPages', {
-              rows: tr('units.row', { count: session.totals.rowsSaved }),
-              pages: tr('units.page', { count: session.totals.pagesVisited })
-            })
-          );
+          session.lastError = undefined;
+          if (session.config.detail?.enabled) {
+            session.phase = 'details';
+            session.finishedAt = undefined;
+            await persistSession(session);
+            setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+          } else {
+            session.finishedAt = nowIso();
+            await persistSession(session);
+            setRunMessage((tr) =>
+              tr('messages.finishedAcrossPages', {
+                rows: tr('units.row', { count: session.totals.rowsSaved }),
+                pages: tr('units.page', { count: session.totals.pagesVisited })
+              })
+            );
+          }
           return;
         }
       } else {
@@ -1350,7 +1600,8 @@ export function useScraperEngine() {
 
   const getConfigFromUi = (): SessionConfig | null => {
     const preview = currentPreviewRef.current;
-    const fields = draftFieldsRef.current;
+    const allFields = draftFieldsRef.current;
+    const fields = allFields.filter((f) => !(f as any).__detail);
     if (!preview || fields.length === 0) {
       setRunMessage((tr) => tr('messages.noItemsSelected'));
       return null;
@@ -1389,6 +1640,98 @@ export function useScraperEngine() {
     return config;
   };
 
+
+  const sampleDetailFields = useCallback(async () => {
+    if (isSamplingDetails || isRunning) return;
+    const preview = currentPreviewRef.current;
+    const tab = activeTabRef.current;
+    if (!preview || !tab) {
+      setRunMessage((tr) => tr('messages.inspectOrSelectFirst'));
+      return;
+    }
+    const detailUrlFieldId = settingsRef.current.detailUrlFieldId || draftFieldsRef.current.find((f) => f.kind === 'link')?.id || '';
+    if (!detailUrlFieldId) {
+      setRunMessage('Select a detail link column first.');
+      return;
+    }
+    const sampleCount = Math.max(1, Math.min(10, settingsRef.current.detailSampleCount || 5));
+    const candidates: string[] = [];
+    const seen = new Set<string>();
+    for (const row of preview.rows) {
+      const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      candidates.push(url);
+      if (candidates.length >= sampleCount) break;
+    }
+    if (candidates.length === 0) {
+      setRunMessage('No valid detail URLs found in preview rows.');
+      return;
+    }
+
+    setIsSamplingDetails(true);
+    setDetailSamplingProgress({ current: 0, total: candidates.length });
+    setRunMessage(`Sampling detail page 1/${candidates.length}...`);
+    const originalUrl = preview.pageUrl || tab.url;
+    const samples: FieldDef[][] = [];
+    try {
+      for (let i = 0; i < candidates.length; i++) {
+        const url = candidates[i];
+        setDetailSamplingProgress({ current: i + 1, total: candidates.length });
+        setRunMessage(`Sampling detail page ${i + 1}/${candidates.length}...`);
+        const nav = await browser.runtime.sendMessage({ type: 'DASHBOARD_NAVIGATE_TAB', tabId: tab.id, url }) as DashboardNavigateTabResponse;
+        if (!nav.ok) throw new Error(nav.error);
+        await waitForReady(tab.id, settingsRef.current.timeoutMs);
+        const suggested = await browser.runtime.sendMessage({ type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS', tabId: tab.id, maxFields: 24 }) as any;
+        if (!suggested?.ok) throw new Error(suggested?.error || 'Failed to suggest detail fields');
+        if (extensionSettingsRef.current.stopOnBlock && suggested.value?.blocked) {
+          throw new Error(`${BLOCKED_MARKER_PREFIX}${suggested.value.blocked}`);
+        }
+        const suggestedFields = Array.isArray(suggested.value?.fields) ? (suggested.value.fields as FieldDef[]) : [];
+        if (suggestedFields.length > 0) {
+          // Keep only fields that actually extract a non-empty value on this sampled page.
+          const extractedRes = await browser.runtime.sendMessage({ type: 'DASHBOARD_EXTRACT_DETAIL_PAGE', tabId: tab.id, fields: suggestedFields }) as any;
+          const row = extractedRes?.ok ? ((extractedRes.value?.extraction?.row || {}) as Record<string, string>) : {};
+          const nonEmpty = suggestedFields.filter((f) => String(row[f.id] ?? '').trim().length > 0);
+          if (nonEmpty.length > 0) samples.push(nonEmpty);
+        }
+        const jitter = settingsRef.current.jitterMs ? Math.floor(Math.random() * settingsRef.current.jitterMs) : 0;
+        await sleep(settingsRef.current.delayMs + jitter);
+      }
+      const merged = mergeDetailFieldSamples(samples, 24).map((f, idx) => ({ ...f, id: f.id || `detail_${idx + 1}` }));
+      if (merged.length === 0) throw new Error('No detail fields detected from sampled pages.');
+      detailFieldsRef.current = merged;
+      setDetailFields(merged);
+      setSettings((prev) => {
+        const next = { ...prev, detailUrlFieldId };
+        settingsRef.current = next;
+        return next;
+      });
+      setRunMessage(`Detail columns ready (${merged.length}). Review in Advanced options, then press Start.`);
+      setColumnsRevision((r) => r + 1);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.startsWith(BLOCKED_MARKER_PREFIX)) {
+        const reason = msg.slice(BLOCKED_MARKER_PREFIX.length);
+        setRunMessage((tr) => tr('messages.blockedPaused', { reason: formatBlockedReason(tr, reason) }));
+      } else if (isTabGoneError(error)) {
+        setRunMessage('Target tab closed while sampling detail pages.');
+      } else {
+        setRunMessage(`Detail sampling failed: ${msg}`);
+      }
+    } finally {
+      try {
+        if (originalUrl && tab?.id) {
+          await browser.runtime.sendMessage({ type: 'DASHBOARD_NAVIGATE_TAB', tabId: tab.id, url: originalUrl });
+          await waitForReady(tab.id, settingsRef.current.timeoutMs).catch(() => {});
+        }
+      } catch {
+        // ignore return navigation errors
+      }
+      setIsSamplingDetails(false);
+      setDetailSamplingProgress(null);
+    }
+  }, [isRunning, isSamplingDetails, setRunMessage]);
   const startOrResumeRun = useCallback(async (override?: { tabId?: number; initialUrl?: string; forceResume?: boolean } | unknown) => {
     const opts = override && typeof override === 'object' && ('tabId' in override || 'initialUrl' in override || 'forceResume' in override)
       ? (override as { tabId?: number; initialUrl?: string; forceResume?: boolean })
@@ -1449,11 +1792,37 @@ export function useScraperEngine() {
         currentPreviewRef.current = restoredPreview;
         setCurrentPreview(restoredPreview);
       }
+      if (session.config.detail?.enabled) {
+        detailFieldsRef.current = (session.config.detail.fields || []).map((f)=>({...f}));
+        setDetailFields(detailFieldsRef.current);
+        setSettings((prev) => {
+          const next: AdvancedSettings = { ...prev, scrapeMode: 'details', detailUrlFieldId: session?.config.detail?.urlFieldId || prev.detailUrlFieldId };
+          settingsRef.current = next;
+          return next;
+        });
+      }
       await ensureExportFiles(session);
       await loadSeenKeys(session.id);
     } else {
       const config = getConfigFromUi();
       if (!config) return;
+      if (settingsRef.current.scrapeMode === 'details') {
+        const detailUrlFieldId = settingsRef.current.detailUrlFieldId || draftFieldsRef.current.find((f) => f.kind === 'link')?.id || '';
+        if (!detailUrlFieldId) {
+          setRunMessage('Select a detail link column first.');
+          return;
+        }
+        if (detailFieldsRef.current.length === 0) {
+          setRunMessage('Generate detail columns before starting Details mode.');
+          return;
+        }
+        config.detail = {
+          enabled: true,
+          urlFieldId: detailUrlFieldId,
+          fields: detailFieldsRef.current.map((f) => ({ ...f, name: f.name.replace(/^Detail:\s*/i, '') })),
+          sampleCount: Math.max(1, Math.min(10, settingsRef.current.detailSampleCount || 5))
+        };
+      }
       setRecovery(null);
       session = buildSession(config);
       setSessionRows([]);
@@ -1508,9 +1877,20 @@ export function useScraperEngine() {
 
     const loop = (async () => {
       try {
-        if (session.config.mode === 'url-range') await runUrlRange(session, runTabId, initialRunUrl, useSandbox);
-        else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
-        else await runInfiniteScroll(session, runTabId, useSandbox);
+        if (session.config.detail?.enabled && session.phase === 'details') {
+          await runDetailPhase(session, runTabId, useSandbox);
+        } else {
+          if (session.config.mode === 'url-range') await runUrlRange(session, runTabId, initialRunUrl, useSandbox);
+          else if (session.config.mode === 'next-button') await runNextButton(session, runTabId, useSandbox);
+          else await runInfiniteScroll(session, runTabId, useSandbox);
+
+          if (session.config.detail?.enabled && session.status === 'done' && !stopRequestedRef.current && !pauseRequestedRef.current && !tabLostRef.current) {
+            session.status = 'running';
+            session.phase = 'details';
+            await persistSession(session);
+            await runDetailPhase(session, runTabId, useSandbox);
+          }
+        }
       } catch (error) {
         if (tabLostRef.current || isTabGoneError(error)) {
           tabLostRef.current = true;
@@ -1641,8 +2021,9 @@ export function useScraperEngine() {
 
     if (sess && sessionMatchesCurrent(sess, preview) && sess.totals.rowsSaved > 0) {
       const rows = await getAllSessionRows(sess.id);
-      const exportFields = fields.length > 0 ? fields : sess.config.fields;
-      return { rows, fields: exportFields, filenameBase: makeExportName(sess, 'tmp').replace(/\.tmp$/, '') };
+      const exportFields = (fields.length > 0 ? fields : sess.config.fields);
+      const effective = sess.config.detail?.enabled ? [...exportFields, ...(sess.config.detail.fields || []).filter((f)=>!exportFields.some((x)=>x.id===f.id))] : exportFields;
+      return { rows, fields: effective, filenameBase: makeExportName(sess, 'tmp').replace(/\.tmp$/, '') };
     }
 
     if (!preview || fields.length === 0) {
@@ -1671,7 +2052,10 @@ export function useScraperEngine() {
       createdAt: ts
     }));
     const slug = (activeTabRef.current?.title || 'openscrape').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'openscrape';
-    return { rows, fields, filenameBase: slug };
+    const effective = (settingsRef.current.scrapeMode === 'details' && detailFieldsRef.current.length > 0)
+      ? [...fields.filter((f)=>!(f as any).__detail), ...detailFieldsRef.current.filter((f)=>!fields.some((x)=>x.id===f.id))]
+      : fields;
+    return { rows, fields: effective, filenameBase: slug };
   }, [sessionMatchesCurrent, setRunMessage]);
 
   const exportCsv = useCallback(async () => {
@@ -1750,6 +2134,10 @@ export function useScraperEngine() {
 
   const showingCollected =
     Boolean(activeSession && sessionMatchesCurrent(activeSession, currentPreview) && activeSession.totals.rowsSaved > 0);
+  const detailFieldDefs = (settings.scrapeMode === 'details' ? detailFields : (activeSession?.config.detail?.fields || [])).map((f)=>({...f}));
+  const displayFields = detailFieldDefs.length > 0
+    ? [...draftFields, ...detailFieldDefs.filter((f) => !draftFields.some((d) => d.id === f.id))]
+    : draftFields;
   const displayRows = showingCollected ? sessionRows : currentPreview?.rows ?? [];
   const totalCount = showingCollected && activeSession ? activeSession.totals.rowsSaved : currentPreview?.itemCount ?? 0;
   const isPaused = Boolean(
@@ -1763,7 +2151,9 @@ export function useScraperEngine() {
     detectedCandidates,
     candidateIndex,
     currentPreview,
-    draftFields,
+    draftFields: displayFields,
+    listDraftFields: draftFields,
+    detailFields,
     columnsRevision,
     activeSession,
     sessionRows,
@@ -1777,6 +2167,8 @@ export function useScraperEngine() {
     extensionSettings,
     incognitoAllowed,
     storageSummary,
+    isSamplingDetails,
+    detailSamplingProgress,
 
     displayRows,
     totalCount,
@@ -1800,6 +2192,11 @@ export function useScraperEngine() {
     resetColumns,
     refreshPreview,
     saveDraft,
+    sampleDetailFields,
+    updateDetailField,
+    removeDetailField,
+    addDetailField,
+    resetDetailFields,
     startOrResumeRun,
     pauseRun,
     stopRun,

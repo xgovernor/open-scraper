@@ -516,6 +516,16 @@ export default defineBackground(() => {
           itemDna: message.itemDna,
           fields: message.fields
         }).catch(async (error) => ({ ok: false, error: await bgT('background.extractFailed', { error: toErrorMessage(error) }) } as DashboardExtractPageResponse));
+      case 'DASHBOARD_SUGGEST_DETAIL_FIELDS':
+        return sendToTab(message.tabId, {
+          type: 'CONTENT_SUGGEST_DETAIL_FIELDS',
+          maxFields: message.maxFields
+        }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
+      case 'DASHBOARD_EXTRACT_DETAIL_PAGE':
+        return sendToTab(message.tabId, {
+          type: 'CONTENT_EXTRACT_DETAIL_PAGE',
+          fields: message.fields
+        }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
       case 'DASHBOARD_CLICK_NEXT':
         return clickNextInTab(message.tabId, message.nextSelector, message.nextDna, message.itemSelector, message.itemDna, message.timeoutMs)
           .catch(async (error) => ({ ok: false, error: await bgT('background.clickNextFailed', { error: toErrorMessage(error) }) } as DashboardNextResponse));

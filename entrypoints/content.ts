@@ -9,6 +9,7 @@ import {
   type DashboardNextResponse as ContentNextResponse
 } from '../shared/protocol';
 import { autoInspectPage, buildSelectionPreview, extractRows, findItemsWithHealing } from '../core/extract';
+import { extractDetailRecord, suggestDetailFields } from '../core/detail';
 import { captureElementDna, detectNextButton, resolveNextButton } from '../core/dna';
 import { normalizeText } from '../core/normalize';
 import { isElementDisabled, selectorForNextButton } from '../core/selector';
@@ -418,6 +419,31 @@ export default defineContentScript({
           return Promise.resolve(response);
         } catch (error) {
           return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies ContentExtractPageResponse);
+        }
+      }
+      if (message?.type === 'CONTENT_SUGGEST_DETAIL_FIELDS') {
+        try {
+          const blocked = detectBlockedReason(1);
+          const fields = suggestDetailFields(document, message.maxFields ?? 24);
+          return Promise.resolve({ ok: true, value: { fields, pageUrl: location.href, pageTitle: document.title || location.href, blocked } });
+        } catch (error) {
+          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      if (message?.type === 'CONTENT_EXTRACT_DETAIL_PAGE') {
+        try {
+          const row = extractDetailRecord(document, message.fields);
+          const nonEmpty = Object.values(row).some((v) => String(v || '').trim().length > 0);
+          const blocked = detectBlockedReason(nonEmpty ? 1 : 0);
+          return Promise.resolve({
+            ok: true,
+            value: {
+              blocked,
+              extraction: { url: location.href, title: document.title || location.href, row }
+            }
+          });
+        } catch (error) {
+          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
         }
       }
       if (message?.type === 'CONTENT_PAGE_SNAPSHOT') {

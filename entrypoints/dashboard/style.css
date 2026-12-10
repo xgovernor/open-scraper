@@ -144,6 +144,72 @@ body {
   text-align: center;
 }
 
+.scrape-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
+}
+
+.scrape-mode-label {
+  transition: color 0.15s ease, font-weight 0.15s ease;
+}
+
+.scrape-mode-label.is-active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.mode-switch-btn {
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--surface-muted);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-switch-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--control-border));
+}
+
+.mode-switch-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.mode-switch-btn.is-on {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.mode-switch-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mode-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transform: translateX(0);
+  transition: transform 0.15s ease;
+}
+
+.mode-switch-btn.is-on .mode-switch-thumb {
+  transform: translateX(16px);
+}
+
 .hero-title {
   margin: 0;
   font-size: 20px;
@@ -206,6 +272,27 @@ body {
   background: linear-gradient(135deg, #1f7a4d, #48b884);
   box-shadow: 0 0 0 3px rgba(31, 122, 77, 0.12);
 }
+
+.play-ring.is-setup {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-muted));
+  box-shadow: 0 0 0 2px rgba(31, 122, 77, 0.08);
+}
+
+.spin-icon {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.sampling-progress {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  min-width: 28px;
+}
+
 
 .play-ring.is-running {
   background: conic-gradient(

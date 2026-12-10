@@ -1,6 +1,6 @@
 {
   "name": "openscrape",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Local-first open-source browser extension for reliable large-scale web scraping",
   "type": "module",
@@ -13,6 +13,7 @@
     "zip:firefox": "wxt zip -b firefox",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:live": "LIVE_TESTS=1 vitest run tests/live.test.ts",
     "test:watch": "vitest"
   },
   "devDependencies": {

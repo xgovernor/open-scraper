@@ -82,7 +82,17 @@
       "attributePlaceholder": "e.g. alt, title",
       "removeColumn": "Remove column",
       "saveDraft": "Save draft",
-      "lastCheckpoint": "Last checkpoint: {{time}}"
+      "lastCheckpoint": "Last checkpoint: {{time}}",
+      "detailUrlColumn": "Detail URL column",
+      "detailUrlPlaceholder": "Select link column",
+      "samplePages": "Sample pages",
+      "detailColumnsSummary": "Detail page columns ({{count}})",
+      "generateDetailColumns": "Generate detail columns (sample)",
+      "addDetailColumn": "Add detail column",
+      "clearDetailColumns": "Clear detail columns",
+      "noDetailColumns": "No detail columns yet. Click “Generate detail columns (sample)”.",
+      "detailSampleHint": "Samples the first {{count}} preview links, then returns to the list page.",
+      "remove": "Remove"
     },
     "reopenAndResume": "Reopen & resume",
     "resumeOnCurrentTab": "Resume on current tab",
@@ -90,7 +100,11 @@
     "themeDarkAria": "Switch to dark theme",
     "themeLightAria": "Switch to light theme",
     "advancedOptionsTitle": "Advanced run options",
-    "resumeAfterCheck": "Resume after check"
+    "resumeAfterCheck": "Resume after check",
+    "listMode": "List mode",
+    "detailsMode": "Details mode",
+    "generateDetailColumns": "Generate detail columns",
+    "samplingDetailPages": "Sampling detail pages…"
   },
   "grid": {
     "addColumn": "Add new column",
