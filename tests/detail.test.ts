@@ -5,9 +5,12 @@ import {
   extractArticleBody,
   extractDetailRecord,
   mergeDetailFieldSamples,
-  suggestDetailFields
+  mergeDetailSamplesWithPreview,
+  suggestDetailFields,
+  type DetailSamplePage
 } from '../core/detail';
-import type { FieldDef } from '../shared/types';
+import { mergeDetailPreviewIntoRows } from '../entrypoints/dashboard/engine/types';
+import type { FieldDef, ScrapedRow } from '../shared/types';
 
 function parse(html: string): Document {
   return new DOMParser().parseFromString(`<!doctype html><html><head></head><body>${html}</body></html>`, 'text/html');
@@ -453,6 +456,88 @@ describe('detail extraction', () => {
     `);
     const row = extractDetailRecord(doc2, [field]);
     expect(row[field.id]).toBe('+880-1713-999222');
+  });
+
+  it('remaps extracted values from the 5-page discovery scan to canonical merged column IDs and populates matching datatable rows', () => {
+    const mk = (id: string, name: string): FieldDef => ({
+      id,
+      name,
+      kind: 'text',
+      selector: `.${id}`
+    });
+
+    const pages: DetailSamplePage[] = [
+      {
+        url: 'https://example.com/item/1',
+        fields: [mk('raw_t1', 'Title'), mk('raw_p1', 'Price'), mk('raw_f1', 'Fax'), mk('raw_noise', 'Promo')],
+        row: { raw_t1: 'Widget One', raw_p1: '$10', raw_f1: '111-0001', raw_noise: 'Sale!' }
+      },
+      {
+        url: 'https://example.com/item/2',
+        fields: [mk('raw_t2', 'Title'), mk('raw_p2', 'Price'), mk('raw_f2', 'Fax')],
+        row: { raw_t2: 'Widget Two', raw_p2: '$20', raw_f2: '111-0002' }
+      },
+      {
+        url: 'https://example.com/item/3',
+        fields: [mk('raw_t3', 'Title'), mk('raw_p3', 'Price')],
+        row: { raw_t3: 'Widget Three', raw_p3: '$30' }
+      },
+      {
+        url: 'https://example.com/item/4',
+        fields: [mk('raw_t4', 'Title'), mk('raw_p4', 'Price')],
+        row: { raw_t4: 'Widget Four', raw_p4: '$40' }
+      },
+      {
+        url: 'https://example.com/item/5',
+        fields: [mk('raw_t5', 'Title'), mk('raw_p5', 'Price')],
+        row: { raw_t5: 'Widget Five', raw_p5: '$50' }
+      }
+    ];
+
+    const { fields, previewByUrl } = mergeDetailSamplesWithPreview(pages, 24);
+    const titleCol = fields.find((f) => f.name === 'Title')!;
+    const priceCol = fields.find((f) => f.name === 'Price')!;
+    const faxCol = fields.find((f) => f.name === 'Fax')!;
+    expect(titleCol).toBeTruthy();
+    expect(priceCol).toBeTruthy();
+    expect(faxCol).toBeTruthy();
+    expect(fields.find((f) => f.name === 'Promo')).toBeUndefined();
+
+    // All 5 scanned pages have remapped preview values keyed by canonical merged column IDs
+    expect(previewByUrl['https://example.com/item/1']).toEqual({
+      [titleCol.id]: 'Widget One',
+      [priceCol.id]: '$10',
+      [faxCol.id]: '111-0001'
+    });
+    expect(previewByUrl['https://example.com/item/5']).toEqual({
+      [titleCol.id]: 'Widget Five',
+      [priceCol.id]: '$50'
+    });
+
+    // Overlay onto datatable preview rows (including relative URLs, an unscanned 6th row, and an already-populated row)
+    const listRows: ScrapedRow[] = [
+      { list_title: 'Item 1', list_url: '/item/1' },
+      { list_title: 'Item 2', list_url: '/item/2', [priceCol.id]: '$20-saved' },
+      { list_title: 'Item 6', list_url: '/item/6' }
+    ];
+
+    const mergedRows = mergeDetailPreviewIntoRows(
+      listRows,
+      previewByUrl,
+      fields,
+      'list_url',
+      'https://example.com/catalog'
+    );
+
+    expect(mergedRows[0][titleCol.id]).toBe('Widget One');
+    expect(mergedRows[0][priceCol.id]).toBe('$10');
+    expect(mergedRows[0][faxCol.id]).toBe('111-0001');
+    // Preserves already-scraped values while filling empty detail columns
+    expect(mergedRows[1][titleCol.id]).toBe('Widget Two');
+    expect(mergedRows[1][priceCol.id]).toBe('$20-saved');
+    expect(mergedRows[1][faxCol.id]).toBe('111-0002');
+    // Leaves unscanned rows untouched
+    expect(mergedRows[2]).toBe(listRows[2]);
   });
 });
 

@@ -171,6 +171,46 @@ export function getRowDetailUrl(row: ScrapedRow, fieldId: string, baseUrl: strin
   return normalizeDetailUrl(row[fieldId] ?? '', baseUrl);
 }
 
+export function mergeDetailPreviewIntoRows(
+  rows: ScrapedRow[],
+  detailPreviewByUrl: Record<string, ScrapedRow>,
+  detailFields: FieldDef[],
+  detailUrlFieldId: string,
+  baseUrl: string
+): ScrapedRow[] {
+  if (
+    rows.length === 0 ||
+    detailFields.length === 0 ||
+    !detailUrlFieldId ||
+    Object.keys(detailPreviewByUrl).length === 0
+  ) {
+    return rows;
+  }
+
+  const activeDetailIds = new Set(detailFields.map((f) => f.id));
+  let changed = false;
+
+  const next = rows.map((row) => {
+    const url = getRowDetailUrl(row, detailUrlFieldId, baseUrl);
+    if (!url) return row;
+    const sampled = detailPreviewByUrl[url];
+    if (!sampled) return row;
+
+    let mergedRow: ScrapedRow | null = null;
+    for (const [key, val] of Object.entries(sampled)) {
+      if (!activeDetailIds.has(key) || !val) continue;
+      if (row[key] && String(row[key]).trim()) continue;
+      if (!mergedRow) mergedRow = { ...row };
+      mergedRow[key] = val;
+    }
+    if (!mergedRow) return row;
+    changed = true;
+    return mergedRow;
+  });
+
+  return changed ? next : rows;
+}
+
 export function getSessionExportFields(session: SessionState, overrideListFields?: FieldDef[]): FieldDef[] {
   const baseFields = overrideListFields && overrideListFields.length > 0 ? overrideListFields : session.config.fields;
   if (!session.config.detail?.enabled) return baseFields;

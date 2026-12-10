@@ -4,6 +4,7 @@ import type {
   ContainerDna,
   ExtensionSettings,
   FieldDef,
+  ScrapedRow,
   SelectionPreview,
   SessionState,
   StoredRow,
@@ -37,6 +38,7 @@ import {
   getExportFormatOptions,
   getSessionExportFields,
   jsonlName,
+  mergeDetailPreviewIntoRows,
   nowIso,
   type AdvancedSettings,
   type MessageSetter
@@ -117,6 +119,7 @@ export interface ExportContext {
   getCurrentPreview: () => SelectionPreview | null;
   getDraftFields: () => FieldDef[];
   getDetailFields: () => FieldDef[];
+  getDetailPreviewByUrl?: () => Record<string, ScrapedRow>;
   getActiveTab: () => TargetTab | null;
   getSettings: () => AdvancedSettings;
   getExtensionSettings: () => ExtensionSettings;
@@ -168,8 +171,17 @@ export async function resolveExportSource(ctx: ExportContext): Promise<ExportSou
     }
   }
 
+  const detailFields = ctx.getDetailFields();
+  const settings = ctx.getSettings();
+  const detailPreviewByUrl = ctx.getDetailPreviewByUrl?.() ?? {};
+  const detailUrlFieldId = settings.detailUrlFieldId || fields.find((f) => f.kind === 'link')?.id || '';
+  const mergedRawRows =
+    settings.scrapeMode === 'details' && detailFields.length > 0
+      ? mergeDetailPreviewIntoRows(rawRows, detailPreviewByUrl, detailFields, detailUrlFieldId, sourceUrl)
+      : rawRows;
+
   const ts = nowIso();
-  const rows: StoredRow[] = rawRows.map((data, idx) => ({
+  const rows: StoredRow[] = mergedRawRows.map((data, idx) => ({
     sessionId: 'preview',
     pageIndex: 1,
     sourceUrl,
@@ -181,9 +193,8 @@ export async function resolveExportSource(ctx: ExportContext): Promise<ExportSou
   const slug =
     (activeTab?.title || 'openscrape').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'openscrape';
 
-  const detailFields = ctx.getDetailFields();
   const effective =
-    ctx.getSettings().scrapeMode === 'details' && detailFields.length > 0
+    settings.scrapeMode === 'details' && detailFields.length > 0
       ? [
           ...fields.filter((f) => !(f as { __detail?: boolean }).__detail),
           ...detailFields.filter((f) => !fields.some((x) => x.id === f.id))

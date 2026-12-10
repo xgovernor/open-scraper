@@ -2200,13 +2200,28 @@ export function extractDetailRecord(doc: Document, fields: FieldDef[]): ScrapedR
 /* ------------------------------------------------------------------ */
 
 interface MergeGroup {
+  key: string;
   field: FieldDef;
   count: number;
   order: number;
   names: Map<string, number>;
 }
 
-export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): FieldDef[] {
+export interface DetailSamplePage {
+  url: string;
+  fields: FieldDef[];
+  row: ScrapedRow;
+}
+
+export interface MergedDetailSampleResult {
+  fields: FieldDef[];
+  previewByUrl: Record<string, ScrapedRow>;
+}
+
+function mergeSampleGroups(
+  samples: FieldDef[][],
+  maxFields: number
+): Array<{ key: string; field: FieldDef }> {
   if (samples.length === 0) return [];
   const groups = new Map<string, MergeGroup>();
   let order = 0;
@@ -2230,7 +2245,7 @@ export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): 
           ...field,
           fallbacks: field.fallbacks ? [...field.fallbacks] : undefined
         };
-        groups.set(key, { field: copy, count: 1, order: order++, names });
+        groups.set(key, { key, field: copy, count: 1, order: order++, names });
       }
     }
   }
@@ -2271,6 +2286,53 @@ export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): 
     while (usedIds.has(id)) id = `${baseId}_${m++}`;
     usedIds.add(id);
 
-    return { ...group.field, id, name };
+    return { key: group.key, field: { ...group.field, id, name } };
   });
+}
+
+export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): FieldDef[] {
+  return mergeSampleGroups(samples, maxFields).map((entry) => entry.field);
+}
+
+/**
+ * Merge detail field samples across multiple scanned detail pages AND remap each
+ * scanned page's extracted values onto the final canonical merged `FieldDef.id`s
+ * so the dashboard can immediately show preview data for all scanned pages.
+ */
+export function mergeDetailSamplesWithPreview(
+  pages: DetailSamplePage[],
+  maxFields = 24
+): MergedDetailSampleResult {
+  if (pages.length === 0) return { fields: [], previewByUrl: {} };
+
+  const mergedEntries = mergeSampleGroups(
+    pages.map((page) => page.fields),
+    maxFields
+  );
+  const fields = mergedEntries.map((entry) => entry.field);
+  const keyToMergedId = new Map<string, string>(
+    mergedEntries.map((entry) => [entry.key, entry.field.id])
+  );
+
+  const previewByUrl: Record<string, ScrapedRow> = {};
+  for (const page of pages) {
+    if (!page.url) continue;
+    const mapped: ScrapedRow = {};
+    for (const rawField of page.fields) {
+      const mergedId = keyToMergedId.get(fieldKey(rawField));
+      if (!mergedId || mapped[mergedId]) continue;
+      const rawVal = page.row[rawField.id];
+      const val = typeof rawVal === 'string' ? rawVal : rawVal != null ? String(rawVal) : '';
+      if (val.trim()) {
+        mapped[mergedId] = val;
+      } else if (rawField.sampleValue && rawField.sampleValue.trim()) {
+        mapped[mergedId] = rawField.sampleValue;
+      }
+    }
+    if (Object.keys(mapped).length > 0) {
+      previewByUrl[page.url] = mapped;
+    }
+  }
+
+  return { fields, previewByUrl };
 }

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { rowDedupeKey, rowFingerprint } from '../../../core/dedupe';
-import { mergeDetailFieldSamples } from '../../../core/detail';
+import { mergeDetailSamplesWithPreview, type DetailSamplePage } from '../../../core/detail';
 import { sleep } from '../../../core/scroll';
 import { BLOCKED_MARKER_PREFIX } from '../../../core/session-state';
 import { expandUrlTemplate } from '../../../core/url-range';
@@ -856,7 +856,11 @@ export interface DetailSamplingContext {
   settings: AdvancedSettings;
   setIsSamplingDetails: (val: boolean) => void;
   setDetailSamplingProgress: (val: DetailSamplingProgress | null) => void;
-  onFieldsReady: (fields: FieldDef[], detailUrlFieldId: string) => void;
+  onFieldsReady: (
+    fields: FieldDef[],
+    detailUrlFieldId: string,
+    previewByUrl: Record<string, ScrapedRow>
+  ) => void;
 }
 
 export async function runDetailSampling(ctx: DetailSamplingContext): Promise<void> {
@@ -887,7 +891,7 @@ export async function runDetailSampling(ctx: DetailSamplingContext): Promise<voi
   ctx.setDetailSamplingProgress({ current: 0, total: candidates.length });
   runner.setRunMessage((tr) => tr('messages.samplingDetailPage', { current: 1, total: candidates.length }));
   const originalUrl = preview.pageUrl || tab.url;
-  const samples: FieldDef[][] = [];
+  const samplePages: DetailSamplePage[] = [];
 
   try {
     for (let i = 0; i < candidates.length; i++) {
@@ -932,17 +936,17 @@ export async function runDetailSampling(ctx: DetailSamplingContext): Promise<voi
             return val ? { ...f, sampleValue: f.sampleValue || val.slice(0, 140) } : null;
           })
           .filter((f): f is FieldDef => f !== null);
-        if (nonEmpty.length > 0) samples.push(nonEmpty);
+        if (nonEmpty.length > 0) samplePages.push({ url, fields: nonEmpty, row });
       }
 
       const jitter = settings.jitterMs ? Math.floor(Math.random() * settings.jitterMs) : 0;
       await sleep(settings.delayMs + jitter);
     }
 
-    const merged = mergeDetailFieldSamples(samples, 24).map((f, idx) => ({ ...f, id: f.id || `detail_${idx + 1}` }));
+    const { fields: merged, previewByUrl } = mergeDetailSamplesWithPreview(samplePages, 24);
     if (merged.length === 0) throw new Error(runner.translate()('messages.noDetailFieldsDetected'));
 
-    ctx.onFieldsReady(merged, detailUrlFieldId);
+    ctx.onFieldsReady(merged, detailUrlFieldId, previewByUrl);
     runner.setRunMessage((tr) => tr('messages.detailColumnsReady', { count: merged.length }));
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

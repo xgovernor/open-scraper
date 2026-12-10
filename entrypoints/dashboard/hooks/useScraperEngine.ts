@@ -77,6 +77,8 @@ import {
   getExportFormatOptions,
   getRowDetailUrl,
   isTabGoneError,
+  mergeDetailPreviewIntoRows,
+  normalizeDetailUrl,
   nowIso,
   uid,
   type AdvancedSettings,
@@ -119,6 +121,7 @@ export function useScraperEngine() {
   const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
   const [storageSummary, setStorageSummary] = useState<StorageSummary>({ sessions: 0, rows: 0, logs: 0 });
   const [detailFields, setDetailFields] = useState<FieldDef[]>([]);
+  const [detailPreviewByUrl, setDetailPreviewByUrl] = useState<Record<string, ScrapedRow>>({});
   const [isSamplingDetails, setIsSamplingDetails] = useState(false);
   const [detailSamplingProgress, setDetailSamplingProgress] = useState<DetailSamplingProgress | null>(null);
 
@@ -129,6 +132,7 @@ export function useScraperEngine() {
   const currentPreviewRef = useRef<SelectionPreview | null>(null);
   const draftFieldsRef = useRef<FieldDef[]>([]);
   const detailFieldsRef = useRef<FieldDef[]>([]);
+  const detailPreviewByUrlRef = useRef<Record<string, ScrapedRow>>({});
   const activeSessionRef = useRef<SessionState | null>(null);
   const activeRunSessionIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
@@ -149,6 +153,7 @@ export function useScraperEngine() {
   currentPreviewRef.current = currentPreview;
   draftFieldsRef.current = draftFields;
   detailFieldsRef.current = detailFields;
+  detailPreviewByUrlRef.current = detailPreviewByUrl;
   activeSessionRef.current = activeSession;
   settingsRef.current = settings;
   extensionSettingsRef.current = extensionSettings;
@@ -327,6 +332,11 @@ export function useScraperEngine() {
   }, []);
 
   const applyPreview = useCallback((preview: SelectionPreview) => {
+    const prev = currentPreviewRef.current;
+    if (prev && (prev.pageUrl !== preview.pageUrl || prev.itemSelector !== preview.itemSelector)) {
+      detailPreviewByUrlRef.current = {};
+      setDetailPreviewByUrl({});
+    }
     currentPreviewRef.current = preview;
     setCurrentPreview(preview);
     const clonedOriginal = preview.fields.map((f) => ({ ...f }));
@@ -824,6 +834,20 @@ export function useScraperEngine() {
       detailFieldsRef.current = next;
       return next;
     });
+    setDetailPreviewByUrl((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const next: Record<string, ScrapedRow> = {};
+      for (const [url, row] of Object.entries(prev)) {
+        if (!(fieldId in row)) {
+          next[url] = row;
+          continue;
+        }
+        const { [fieldId]: _removed, ...rest } = row;
+        if (Object.keys(rest).length > 0) next[url] = rest;
+      }
+      detailPreviewByUrlRef.current = next;
+      return next;
+    });
   }, []);
 
   const addDetailField = useCallback(() => {
@@ -846,6 +870,8 @@ export function useScraperEngine() {
   const resetDetailFields = useCallback(() => {
     detailFieldsRef.current = [];
     setDetailFields([]);
+    detailPreviewByUrlRef.current = {};
+    setDetailPreviewByUrl({});
   }, []);
 
   const refreshPreview = useCallback(async () => {
@@ -1037,6 +1063,7 @@ export function useScraperEngine() {
       getCurrentPreview: () => currentPreviewRef.current,
       getDraftFields: () => draftFieldsRef.current,
       getDetailFields: () => detailFieldsRef.current,
+      getDetailPreviewByUrl: () => detailPreviewByUrlRef.current,
       getActiveTab: () => activeTabRef.current,
       getSettings: () => settingsRef.current,
       getExtensionSettings: () => extensionSettingsRef.current,
@@ -1114,9 +1141,11 @@ export function useScraperEngine() {
       settings: settingsRef.current,
       setIsSamplingDetails,
       setDetailSamplingProgress,
-      onFieldsReady: (merged, detailUrlFieldId) => {
+      onFieldsReady: (merged, detailUrlFieldId, previewByUrl) => {
         detailFieldsRef.current = merged;
         setDetailFields(merged);
+        detailPreviewByUrlRef.current = previewByUrl;
+        setDetailPreviewByUrl(previewByUrl);
         setSettings((prev) => {
           const next = { ...prev, detailUrlFieldId };
           settingsRef.current = next;
@@ -1138,6 +1167,7 @@ export function useScraperEngine() {
       }
 
       const preview = currentPreviewRef.current;
+      let openedSampleUrl: string | null = null;
       // If the active tab is still on the list page, automatically open the first
       // sample detail URL so the user can point-and-click directly on a detail page.
       if (preview && tab.url === preview.pageUrl) {
@@ -1156,6 +1186,7 @@ export function useScraperEngine() {
           }
         }
         if (sampleUrl) {
+          openedSampleUrl = sampleUrl;
           setConn('connecting', (tr) => tr('connection.picking'));
           setRunMessage((tr) => tr('messages.openingSampleDetailPage'));
           const nav = (await browser.runtime.sendMessage({
@@ -1192,6 +1223,23 @@ export function useScraperEngine() {
       const picked = response.value.field;
       const sampleValue = response.value.sampleValue || picked.sampleValue || '';
 
+      const recordPickedPreviewValue = (fieldId: string) => {
+        if (!sampleValue.trim()) return;
+        const keys = new Set<string>();
+        if (openedSampleUrl) keys.add(openedSampleUrl);
+        const normalizedTabUrl = normalizeDetailUrl(tab.url, preview?.pageUrl || tab.url);
+        if (normalizedTabUrl) keys.add(normalizedTabUrl);
+        if (keys.size === 0) return;
+        setDetailPreviewByUrl((prev) => {
+          const next = { ...prev };
+          for (const urlKey of keys) {
+            next[urlKey] = { ...(next[urlKey] || {}), [fieldId]: sampleValue };
+          }
+          detailPreviewByUrlRef.current = next;
+          return next;
+        });
+      };
+
       if (targetFieldId) {
         let updatedName = picked.name;
         setDetailFields((prev) => {
@@ -1209,6 +1257,7 @@ export function useScraperEngine() {
           detailFieldsRef.current = next;
           return next;
         });
+        recordPickedPreviewValue(targetFieldId);
         setColumnsRevision((r) => r + 1);
         setRunMessage((tr) =>
           tr('messages.detailFieldUpdated', {
@@ -1219,33 +1268,31 @@ export function useScraperEngine() {
         return;
       }
 
-      let finalName = picked.name;
-      setDetailFields((prev) => {
-        const usedIds = new Set(prev.map((f) => f.id));
-        const usedNames = new Set(prev.map((f) => f.name.toLowerCase()));
-        let name = picked.name || i18nInstance.t('grid.defaultDetailColumnName', { index: prev.length + 1 });
-        const baseName = name;
-        let n = 2;
-        while (usedNames.has(name.toLowerCase())) name = `${baseName} ${n++}`;
-        finalName = name;
+      const prevFields = detailFieldsRef.current;
+      const usedIds = new Set(prevFields.map((f) => f.id));
+      const usedNames = new Set(prevFields.map((f) => f.name.toLowerCase()));
+      let finalName = picked.name || i18nInstance.t('grid.defaultDetailColumnName', { index: prevFields.length + 1 });
+      const baseName = finalName;
+      let n = 2;
+      while (usedNames.has(finalName.toLowerCase())) finalName = `${baseName} ${n++}`;
 
-        let id = picked.id || `detail_${uid()}`;
-        const baseId = id;
-        let m = 2;
-        while (usedIds.has(id)) id = `${baseId}_${m++}`;
+      let finalId = picked.id || `detail_${uid()}`;
+      const baseId = finalId;
+      let m = 2;
+      while (usedIds.has(finalId)) finalId = `${baseId}_${m++}`;
 
-        const next: FieldDef[] = [
-          ...prev,
-          {
-            ...picked,
-            id,
-            name,
-            sampleValue: sampleValue.slice(0, 140)
-          }
-        ];
-        detailFieldsRef.current = next;
-        return next;
-      });
+      const nextDetailFields: FieldDef[] = [
+        ...prevFields,
+        {
+          ...picked,
+          id: finalId,
+          name: finalName,
+          sampleValue: sampleValue.slice(0, 140)
+        }
+      ];
+      detailFieldsRef.current = nextDetailFields;
+      setDetailFields(nextDetailFields);
+      recordPickedPreviewValue(finalId);
       setColumnsRevision((r) => r + 1);
       setRunMessage((tr) =>
         tr('messages.detailFieldPicked', {
@@ -1652,7 +1699,28 @@ export function useScraperEngine() {
     const existingIds = new Set(draftFields.map((d) => d.id));
     return [...draftFields, ...detailFieldDefs.filter((f) => !existingIds.has(f.id))];
   }, [activeSession?.config.detail?.fields, detailFields, draftFields, settings.scrapeMode]);
-  const displayRows = showingCollected ? sessionRows : currentPreview?.rows ?? [];
+  const baseDisplayRows = showingCollected ? sessionRows : currentPreview?.rows ?? [];
+  const effectiveDetailUrlFieldId =
+    settings.detailUrlFieldId || draftFields.find((f) => f.kind === 'link')?.id || '';
+  const displayRows = useMemo(() => {
+    if (settings.scrapeMode !== 'details') return baseDisplayRows;
+    const baseUrl = currentPreview?.pageUrl || activeSession?.config.startUrl || '';
+    return mergeDetailPreviewIntoRows(
+      baseDisplayRows,
+      detailPreviewByUrl,
+      detailFields,
+      effectiveDetailUrlFieldId,
+      baseUrl
+    );
+  }, [
+    activeSession?.config.startUrl,
+    baseDisplayRows,
+    currentPreview?.pageUrl,
+    detailFields,
+    detailPreviewByUrl,
+    effectiveDetailUrlFieldId,
+    settings.scrapeMode
+  ]);
   const totalCount = showingCollected && activeSession ? activeSession.totals.rowsSaved : currentPreview?.itemCount ?? 0;
   const isPaused = !isRunning && canResumePausedSession(activeSession, currentPreview);
   const toggleTheme = useCallback(() => {
