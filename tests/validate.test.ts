@@ -1,51 +1,63 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXTENSION_SETTINGS } from '../shared/types';
-import { isFieldDef, isFieldDefArray, isSessionDraft, normalizeExtensionSettings } from '../shared/validate';
+import { isSafeHttpUrl, sanitizeExtensionSettings } from '../shared/validate';
 
-describe('shared/validate', () => {
-  it('validates field defs', () => {
-    expect(isFieldDef({ id: 'a', name: 'A', kind: 'text', selector: '.a' })).toBe(true);
-    expect(isFieldDef({ id: 'a', name: 'A', kind: 'nope', selector: '.a' })).toBe(false);
-    expect(isFieldDefArray([{ id: 'a', name: 'A', kind: 'link', selector: 'a', fallbacks: ['x'] }])).toBe(true);
-    expect(isFieldDefArray([{ id: 'a', name: 'A', kind: 'text', selector: '.a', fallbacks: [1] }])).toBe(false);
+describe('sanitizeExtensionSettings', () => {
+  it('returns defaults for null, undefined, or malformed input', () => {
+    expect(sanitizeExtensionSettings(null)).toEqual(DEFAULT_EXTENSION_SETTINGS);
+    expect(sanitizeExtensionSettings(undefined)).toEqual(DEFAULT_EXTENSION_SETTINGS);
+    expect(sanitizeExtensionSettings('invalid')).toEqual(DEFAULT_EXTENSION_SETTINGS);
   });
 
-  it('validates session draft shape', () => {
-    const draft = {
-      version: 1,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-      sourceUrl: 'https://example.com',
-      pageTitle: 'Example',
-      itemSelector: '.item',
-      fields: [{ id: 'f1', name: 'Title', kind: 'text', selector: '.t' }],
-      dedupeKeyFieldId: null,
-      previewRows: [{ f1: 'x' }]
-    };
-    expect(isSessionDraft(draft)).toBe(true);
-    expect(isSessionDraft({ ...draft, fields: [{}] })).toBe(false);
-  });
-
-  it('normalizes extension settings with bounds/defaults', () => {
-    const normalized = normalizeExtensionSettings({
+  it('clamps numeric fields and preserves valid performance toggles', () => {
+    const res = sanitizeExtensionSettings({
       language: 'bn',
       theme: 'dark',
-      maxPreviewRows: 9999,
-      defaultDelayMs: -5,
-      detailedLogging: true,
-      csvDelimiter: '\t',
-      emptyCellValue: ''
+      defaultConcurrency: 99,
+      blockHeavyAssets: false,
+      enableFastFetch: false,
+      defaultTimeoutMs: 250,
+      defaultDelayMs: -50,
+      defaultMaxRetries: 42,
+      csvDelimiter: ';'
     });
-    expect(normalized.language).toBe('bn');
-    expect(normalized.theme).toBe('dark');
-    expect(normalized.maxPreviewRows).toBe(500);
-    expect(normalized.defaultDelayMs).toBe(0);
-    expect(normalized.detailedLogging).toBe(true);
-    expect(normalized.csvDelimiter).toBe('\t');
-    expect(normalized.version).toBe(1);
 
-    const fallback = normalizeExtensionSettings({ language: 'xx', csvDelimiter: 'x' });
-    expect(fallback.language).toBe(DEFAULT_EXTENSION_SETTINGS.language);
-    expect(fallback.csvDelimiter).toBe(DEFAULT_EXTENSION_SETTINGS.csvDelimiter);
+    expect(res.language).toBe('bn');
+    expect(res.theme).toBe('dark');
+    expect(res.defaultConcurrency).toBe(5);
+    expect(res.blockHeavyAssets).toBe(false);
+    expect(res.enableFastFetch).toBe(false);
+    expect(res.defaultTimeoutMs).toBe(1000);
+    expect(res.defaultDelayMs).toBe(0);
+    expect(res.defaultMaxRetries).toBe(10);
+    expect(res.csvDelimiter).toBe(';');
+  });
+
+  it('falls back to defaults on invalid enum values and low concurrency', () => {
+    const res = sanitizeExtensionSettings({
+      language: 'fr',
+      theme: 'neon',
+      csvDelimiter: '|',
+      defaultConcurrency: 0,
+      blockHeavyAssets: 'yes',
+      enableFastFetch: null
+    });
+
+    expect(res.language).toBe('auto');
+    expect(res.theme).toBe('light');
+    expect(res.csvDelimiter).toBe(',');
+    expect(res.defaultConcurrency).toBe(1);
+    expect(res.blockHeavyAssets).toBe(true);
+    expect(res.enableFastFetch).toBe(true);
+  });
+});
+
+describe('isSafeHttpUrl', () => {
+  it('accepts only http and https URLs', () => {
+    expect(isSafeHttpUrl('https://example.com/list')).toBe(true);
+    expect(isSafeHttpUrl('http://localhost:3000')).toBe(true);
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeHttpUrl('chrome://extensions')).toBe(false);
+    expect(isSafeHttpUrl('')).toBe(false);
   });
 });

@@ -26,6 +26,7 @@ import type {
 } from '../shared/protocol';
 import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type LanguageSetting, type SessionDraft, type TargetTab } from '../shared/types';
 import { resolveLanguage, translateDirect } from '../shared/i18n';
+import { sanitizeExtensionSettings } from '../shared/validate';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const LANDING_PATH = '/landing.html';
@@ -359,13 +360,13 @@ async function getDraft(): Promise<DashboardGetDraftResponse> {
 
 async function getSettings(): Promise<DashboardGetSettingsResponse> {
   const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
-  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...(saved ?? {}) };
+  const merged = sanitizeExtensionSettings(saved);
   cachedLanguage = merged.language;
   return { ok: true, value: { settings: merged } };
 }
 
 async function saveSettings(settings: ExtensionSettings): Promise<DashboardSaveSettingsResponse> {
-  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...settings };
+  const merged = sanitizeExtensionSettings(settings);
   cachedLanguage = merged.language;
   await storage.setItem(SETTINGS_KEY, merged);
   return { ok: true, value: { saved: true } };
