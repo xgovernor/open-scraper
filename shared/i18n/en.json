@@ -281,11 +281,7 @@
     "couldNotReopen": "Could not reopen target tab: {error}",
     "resumedOnCurrentTab": "Resumed on current tab.",
     "blockedPaused": "Paused: {{reason}}. Solve the check in the page, then click Resume.",
-    "resumingAfterBlock": "Resuming after check...",
-    "noSessionLogs": "No scrape session found for logs.",
-    "downloadedLogs": "Downloaded {{count}} log entries.",
-    "downloadedLogsEmpty": "Downloaded log file (0 entries). Enable detailed logging before a run to capture logs.",
-    "downloadLogsFailed": "Could not download logs: {{error}}"
+    "resumingAfterBlock": "Resuming after check..."
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

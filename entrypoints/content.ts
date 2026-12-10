@@ -461,13 +461,12 @@ export default defineContentScript({
       }
       if (message?.type === 'CONTENT_GET_NETWORK_LOG') {
         try {
-          const cap = (s: string, max = 2048) => (s.length > max ? s.slice(0, max) + '…' : s);
           const nav = (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]).map((e) => ({
-            name: cap(e.name),
-            url: cap(e.name),
+            name: e.name,
+            url: e.name,
             initiatorType: e.initiatorType || 'navigation',
-            startTime: Math.round(e.startTime),
-            duration: Math.round(e.duration),
+            startTime: e.startTime,
+            duration: e.duration,
             transferSize: e.transferSize,
             encodedBodySize: e.encodedBodySize,
             decodedBodySize: e.decodedBodySize,
@@ -476,13 +475,13 @@ export default defineContentScript({
             type: e.type
           }));
           const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-            .slice(-300)
+            .slice(-500)
             .map((e) => ({
-              name: cap(e.name),
-              url: cap(e.name),
+              name: e.name,
+              url: e.name,
               initiatorType: e.initiatorType,
-              startTime: Math.round(e.startTime),
-              duration: Math.round(e.duration),
+              startTime: e.startTime,
+              duration: e.duration,
               transferSize: e.transferSize,
               encodedBodySize: e.encodedBodySize,
               decodedBodySize: e.decodedBodySize,

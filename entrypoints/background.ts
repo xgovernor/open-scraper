@@ -24,7 +24,6 @@ import type {
 } from '../shared/protocol';
 import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type LanguageSetting, type SessionDraft, type TargetTab } from '../shared/types';
 import { resolveLanguage, translateDirect } from '../shared/i18n';
-import { isFieldDefArray, isSessionDraft, normalizeExtensionSettings } from '../shared/validate';
 
 const DASHBOARD_PATH = '/dashboard.html';
 const LANDING_PATH = '/landing.html';
@@ -63,6 +62,10 @@ function isFiniteNumber(value: unknown): value is number {
 }
 function isStr(value: unknown): value is string { return typeof value === 'string'; }
 function isObj(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
+function isFieldDefLike(value: unknown): boolean {
+  return isObj(value) && isStr(value.id) && isStr(value.name) && isStr(value.selector) && isStr(value.kind);
+}
+function isFieldDefArray(value: unknown): value is unknown[] { return Array.isArray(value) && value.every(isFieldDefLike); }
 
 function tabToTarget(tab: { id?: number; url?: string; title?: string; incognito?: boolean; windowId?: number }): TargetTab | null {
   if (typeof tab.id !== 'number' || !tab.url) return null;
@@ -240,19 +243,19 @@ async function saveDraft(draft: SessionDraft): Promise<DashboardSaveDraftRespons
 }
 
 async function getDraft(): Promise<DashboardGetDraftResponse> {
-  const draft = await storage.getItem<unknown>(DRAFT_KEY);
-  return { ok: true, value: { draft: isSessionDraft(draft) ? draft : null } };
+  const draft = await storage.getItem<SessionDraft>(DRAFT_KEY);
+  return { ok: true, value: { draft: draft ?? null } };
 }
 
 async function getSettings(): Promise<DashboardGetSettingsResponse> {
-  const saved = await storage.getItem<unknown>(SETTINGS_KEY);
-  const merged = normalizeExtensionSettings(saved);
+  const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
+  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...(saved ?? {}) };
   cachedLanguage = merged.language;
   return { ok: true, value: { settings: merged } };
 }
 
-async function saveSettings(settings: unknown): Promise<DashboardSaveSettingsResponse> {
-  const merged = normalizeExtensionSettings(settings);
+async function saveSettings(settings: ExtensionSettings): Promise<DashboardSaveSettingsResponse> {
+  const merged = { ...DEFAULT_EXTENSION_SETTINGS, ...settings };
   cachedLanguage = merged.language;
   await storage.setItem(SETTINGS_KEY, merged);
   return { ok: true, value: { saved: true } };
@@ -602,20 +605,16 @@ export default defineBackground(() => {
         if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
         return sendToTab((message as any).tabId, { type: 'CONTENT_GET_NETWORK_LOG' })
           .catch((error) => ({ ok: false, error: toErrorMessage(error) }));
-      case 'DASHBOARD_SAVE_DRAFT': {
-        const m = message as { draft?: unknown };
-        if (!isSessionDraft(m.draft)) return { ok: false, error: 'Invalid draft' } as DashboardSaveDraftResponse;
-        return saveDraft(m.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
-      }
+      case 'DASHBOARD_SAVE_DRAFT':
+        if (!isObj((message as any).draft)) return { ok: false, error: 'Invalid draft' } as DashboardSaveDraftResponse;
+        return saveDraft((message as any).draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
       case 'DASHBOARD_GET_DRAFT':
         return getDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse));
       case 'DASHBOARD_GET_SETTINGS':
         return getSettings().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetSettingsResponse));
-      case 'DASHBOARD_SAVE_SETTINGS': {
-        const m = message as { settings?: unknown };
-        if (!isObj(m.settings)) return { ok: false, error: 'Invalid settings' } as DashboardSaveSettingsResponse;
-        return saveSettings(m.settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
-      }
+      case 'DASHBOARD_SAVE_SETTINGS':
+        if (!isObj((message as any).settings)) return { ok: false, error: 'Invalid settings' } as DashboardSaveSettingsResponse;
+        return saveSettings((message as any).settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
       case 'DASHBOARD_CHECK_INCOGNITO':
         return checkIncognitoAccess();
       case 'DASHBOARD_OPEN_SANDBOX_TAB':

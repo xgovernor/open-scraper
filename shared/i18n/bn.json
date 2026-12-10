@@ -281,11 +281,7 @@
     "couldNotReopen": "টার্গেট ট্যাব আবার খোলা যায়নি: {error}",
     "resumedOnCurrentTab": "বর্তমান ট্যাবে পুনরায় চালু হয়েছে।",
     "blockedPaused": "বিরতি: {{reason}}। পেজে চেকটি সমাধান করুন, তারপর Resume ক্লিক করুন।",
-    "resumingAfterBlock": "চেকের পরে আবার চালু হচ্ছে...",
-    "noSessionLogs": "লগের জন্য কোনো স্ক্র্যাপ সেশন পাওয়া যায়নি।",
-    "downloadedLogs": "{{count}}টি লগ এন্ট্রি ডাউনলোড হয়েছে।",
-    "downloadedLogsEmpty": "লগ ফাইল ডাউনলোড হয়েছে (০ এন্ট্রি)। লগ ধরতে রান করার আগে বিস্তারিত লগিং চালু করুন।",
-    "downloadLogsFailed": "লগ ডাউনলোড করা যায়নি: {{error}}"
+    "resumingAfterBlock": "চেকের পরে আবার চালু হচ্ছে..."
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",

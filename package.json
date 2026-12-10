@@ -12,11 +12,9 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:live": "LIVE_TESTS=1 vitest run tests/live.test.ts",
-    "test:watch": "vitest",
-    "check": "npm run typecheck && npm test && npm run build"
+    "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
