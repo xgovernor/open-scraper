@@ -18,7 +18,8 @@
     "startingIncognito": "Starting incognito",
     "incognitoDisabled": "Incognito disabled",
     "incognito": "Incognito",
-    "scraping": "Scraping"
+    "scraping": "Scraping",
+    "needsAccess": "Needs site access"
   },
   "hero": {
     "noActivePage": "No active page",
@@ -116,7 +117,9 @@
     "listMode": "List mode",
     "detailsMode": "Details mode",
     "generateDetailColumns": "Generate detail columns",
-    "samplingDetailPages": "Sampling detail pages…"
+    "samplingDetailPages": "Sampling detail pages…",
+    "grantSiteAccess": "Grant access to {{host}}",
+    "grantSiteAccessGeneric": "Grant site access"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -205,7 +208,13 @@
     "storageSummary": "Stored locally: <strong>{{sessions}}</strong> {{sessionLabel}}, <strong>{{rows}}</strong> {{rowLabel}}.",
     "clearHistory": "Clear scrape history",
     "confirmClear": "Confirm clear",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "siteAccessGroup": "Site Access",
+    "siteAccessHint": "OpenScrape only reads the tab you click or sites you explicitly approve.",
+    "siteAccessEmpty": "No persistent site permissions granted yet.",
+    "revokeOrigin": "Revoke",
+    "revokeOriginAria": "Revoke access to {{origin}}",
+    "revokeAllOrigins": "Revoke all"
   },
   "units": {
     "item_one": "{{count}} item",
@@ -333,7 +342,12 @@
     "noSessionForLogs": "No scrape session found for logs.",
     "logsDownloaded": "Downloaded {{count}} log entries.",
     "logsDownloadedEmpty": "Downloaded log file (0 entries). Enable detailed logging before a run to capture logs.",
-    "logsDownloadFailed": "Could not download logs: {{error}}"
+    "logsDownloadFailed": "Could not download logs: {{error}}",
+    "siteAccessRequired": "OpenScrape needs permission to read {{host}}. Click Grant access to continue.",
+    "siteAccessDenied": "Permission was not granted for {{host}}. You can grant access anytime.",
+    "siteAccessGranted": "Access granted for {{host}}.",
+    "siteAccessRevoked": "Revoked access for {{host}}.",
+    "siteAccessRevokedAll": "Revoked all persistent site permissions."
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

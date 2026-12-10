@@ -23,6 +23,18 @@ import type {
   DashboardStartPickerResponse
 } from '../../../shared/protocol';
 import {
+  buildSiteAccessState,
+  extractUniqueOrigins,
+  listGrantedOrigins,
+  parsePermissionRequiredError,
+  requestOriginPermissions,
+  revokeAllOriginPermissions,
+  revokeOriginPermission,
+  toHostname,
+  toOriginPattern,
+  type SiteAccessState
+} from '../../../shared/permissions';
+import {
   DEFAULT_EXTENSION_SETTINGS,
   type ConnectionStatus,
   type ElementDna,
@@ -131,6 +143,13 @@ export function useScraperEngine() {
   const [detailPreviewByUrl, setDetailPreviewByUrl] = useState<Record<string, ScrapedRow>>({});
   const [isSamplingDetails, setIsSamplingDetails] = useState(false);
   const [detailSamplingProgress, setDetailSamplingProgress] = useState<DetailSamplingProgress | null>(null);
+  const [siteAccess, setSiteAccess] = useState<SiteAccessState>({
+    origin: null,
+    hostname: null,
+    granted: false,
+    needsGrant: false
+  });
+  const [grantedOrigins, setGrantedOrigins] = useState<string[]>([]);
 
   const activeTabRef = useRef<TargetTab | null>(null);
   const sandboxTabIdRef = useRef<number | null>(null);
@@ -144,6 +163,8 @@ export function useScraperEngine() {
   const activeRunSessionIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
   const extensionSettingsRef = useRef<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
+  const siteAccessRef = useRef<SiteAccessState>(siteAccess);
+  const grantedOriginsRef = useRef<string[]>(grantedOrigins);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
   const runLoopRef = useRef<Promise<void> | null>(null);
   const stopRequestedRef = useRef<boolean>(false);
@@ -164,6 +185,8 @@ export function useScraperEngine() {
   activeSessionRef.current = activeSession;
   settingsRef.current = settings;
   extensionSettingsRef.current = extensionSettings;
+  siteAccessRef.current = siteAccess;
+  grantedOriginsRef.current = grantedOrigins;
 
   const logger = useMemo(() => createEngineLogger(() => extensionSettingsRef.current), []);
 
@@ -204,6 +227,26 @@ export function useScraperEngine() {
         type: 'DASHBOARD_CHECK_INCOGNITO'
       })) as DashboardCheckIncognitoResponse;
       if (res.ok) setIncognitoAllowed(res.value.allowed);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshGrantedOrigins = useCallback(async () => {
+    try {
+      const origins = await listGrantedOrigins();
+      grantedOriginsRef.current = origins;
+      setGrantedOrigins(origins);
+      const tabUrl = activeTabRef.current?.url;
+      const tabOrigin = toOriginPattern(tabUrl);
+      if (tabOrigin) {
+        const isGranted = origins.includes(tabOrigin);
+        setSiteAccess((prev) =>
+          buildSiteAccessState(tabUrl, isGranted, isGranted ? false : prev.origin === tabOrigin && prev.needsGrant)
+        );
+      } else {
+        setSiteAccess({ origin: null, hostname: null, granted: false, needsGrant: false });
+      }
     } catch {
       // ignore
     }
@@ -351,6 +394,11 @@ export function useScraperEngine() {
     activeTabRef.current = tab;
     setActiveTab(tab);
     if (tab) {
+      const origin = toOriginPattern(tab.url);
+      const granted = Boolean(origin && grantedOriginsRef.current.includes(origin));
+      setSiteAccess((prev) =>
+        buildSiteAccessState(tab.url, granted, granted ? false : prev.origin === origin && prev.needsGrant)
+      );
       document.title = i18nInstance.t('app.titleWithTab', { title: tab.title || tab.url });
       setSettings((prev) => {
         if (prev.urlTemplate.trim()) return prev;
@@ -359,9 +407,61 @@ export function useScraperEngine() {
         return next;
       });
     } else {
+      setSiteAccess({ origin: null, hostname: null, granted: false, needsGrant: false });
       document.title = i18nInstance.t('app.name');
     }
   }, []);
+
+  const handlePermissionRequiredError = useCallback(
+    (rawError: string | undefined | null, fallbackUrl?: string): boolean => {
+      const missingOrigin = parsePermissionRequiredError(rawError);
+      if (!missingOrigin) return false;
+      const targetUrl = missingOrigin !== 'site' ? missingOrigin : fallbackUrl ?? activeTabRef.current?.url;
+      const next = buildSiteAccessState(targetUrl, false, true);
+      siteAccessRef.current = next;
+      setSiteAccess(next);
+      setConn('idle', (tr) => tr('connection.needsAccess'));
+      setRunMessage((tr) => tr('messages.siteAccessRequired', { host: next.hostname || 'this site' }));
+      return true;
+    },
+    [setConn, setRunMessage]
+  );
+
+  const ensureOriginsOnGesture = useCallback(
+    async (urls: Array<string | undefined | null>, baseUrl?: string): Promise<boolean> => {
+      const required = extractUniqueOrigins(urls, baseUrl);
+      if (required.length === 0) return true;
+      const missing = required.filter((o) => !grantedOriginsRef.current.includes(o));
+      if (missing.length === 0) return true;
+
+      const approved = await requestOriginPermissions(missing);
+      if (approved) {
+        const merged = Array.from(new Set([...grantedOriginsRef.current, ...missing])).sort((a, b) =>
+          a.localeCompare(b)
+        );
+        grantedOriginsRef.current = merged;
+        setGrantedOrigins(merged);
+        const tabUrl = activeTabRef.current?.url;
+        const tabOrigin = toOriginPattern(tabUrl);
+        if (tabOrigin && merged.includes(tabOrigin)) {
+          const next = buildSiteAccessState(tabUrl, true, false);
+          siteAccessRef.current = next;
+          setSiteAccess(next);
+        }
+        return true;
+      }
+
+      const firstMissing = missing[0];
+      const host = toHostname(firstMissing) || toHostname(activeTabRef.current?.url) || 'this site';
+      const next = buildSiteAccessState(activeTabRef.current?.url ?? firstMissing, false, true);
+      siteAccessRef.current = next;
+      setSiteAccess(next);
+      setConn('idle', (tr) => tr('connection.needsAccess'));
+      setRunMessage((tr) => tr('messages.siteAccessDenied', { host }));
+      return false;
+    },
+    [setConn, setRunMessage]
+  );
 
   useEffect(() => {
     if (activeTab) {
@@ -422,14 +522,20 @@ export function useScraperEngine() {
       })) as DashboardAutoInspectResponse;
 
       if (!res.ok) {
-        setConn('error', (tr) => tr('connection.disconnected'));
         setDetectedCandidates([]);
         setCandidateIndex(0);
         setCurrentPreview(null);
         setDraftFields([]);
+        if (handlePermissionRequiredError(res.error, tab.url)) {
+          return null;
+        }
+        setConn('error', (tr) => tr('connection.disconnected'));
         setRunMessage(res.error);
         return null;
       }
+
+      const tabOrigin = toOriginPattern(tab.url);
+      setSiteAccess(buildSiteAccessState(tab.url, Boolean(tabOrigin && grantedOriginsRef.current.includes(tabOrigin)), false));
 
       const candidates = res.value.candidates;
       setDetectedCandidates(candidates);
@@ -463,8 +569,36 @@ export function useScraperEngine() {
       setRunMessage((tr) => tr('messages.noTableDetected'));
       return null;
     },
-    [applyPreview, setConn, setRunMessage]
+    [applyPreview, handlePermissionRequiredError, setConn, setRunMessage]
   );
+
+  const grantActiveSiteAccess = useCallback(async () => {
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    const ok = await ensureOriginsOnGesture([tab.url]);
+    if (!ok) return;
+    const host = toHostname(tab.url) || 'this site';
+    setRunMessage((tr) => tr('messages.siteAccessGranted', { host }));
+    await autoInspectTab(tab);
+  }, [autoInspectTab, ensureOriginsOnGesture, setRunMessage]);
+
+  const revokeSiteOrigin = useCallback(
+    async (origin: string) => {
+      const removed = await revokeOriginPermission(origin);
+      if (!removed) return;
+      await refreshGrantedOrigins();
+      const host = toHostname(origin) || origin;
+      setRunMessage((tr) => tr('messages.siteAccessRevoked', { host }));
+    },
+    [refreshGrantedOrigins, setRunMessage]
+  );
+
+  const revokeAllSiteOrigins = useCallback(async () => {
+    const removed = await revokeAllOriginPermissions();
+    if (!removed) return;
+    await refreshGrantedOrigins();
+    setRunMessage((tr) => tr('messages.siteAccessRevokedAll'));
+  }, [refreshGrantedOrigins, setRunMessage]);
 
   const refreshActiveTab = useCallback(
     async (forceInspect = false): Promise<SelectionPreview | null> => {
@@ -620,6 +754,7 @@ export function useScraperEngine() {
       } catch {
         // use defaults
       }
+      await refreshGrantedOrigins();
       const preview = await refreshActiveTab();
       await restorePausedSessionIfMatching(preview);
       await refreshStorageSummary();
@@ -631,16 +766,30 @@ export function useScraperEngine() {
         if (!runLoopRef.current) void refreshActiveTab();
       }
     };
+    const onPermissionsChanged = () => {
+      void refreshGrantedOrigins();
+    };
     browser.runtime.onMessage.addListener(onMessage);
+    browser.permissions?.onAdded?.addListener(onPermissionsChanged);
+    browser.permissions?.onRemoved?.addListener(onPermissionsChanged);
     return () => {
       browser.runtime.onMessage.removeListener(onMessage);
+      browser.permissions?.onAdded?.removeListener(onPermissionsChanged);
+      browser.permissions?.onRemoved?.removeListener(onPermissionsChanged);
       if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
       if (sandboxTabIdRef.current !== null) {
         void browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current });
         sandboxTabIdRef.current = null;
       }
     };
-  }, [applyTheme, refreshActiveTab, refreshIncognitoAccess, refreshStorageSummary, restorePausedSessionIfMatching]);
+  }, [
+    applyTheme,
+    refreshActiveTab,
+    refreshGrantedOrigins,
+    refreshIncognitoAccess,
+    refreshStorageSummary,
+    restorePausedSessionIfMatching
+  ]);
 
   useEffect(() => {
     const onRemoved = (tabId: number) => {
@@ -702,6 +851,10 @@ export function useScraperEngine() {
 
   const startPicker = useCallback(async () => {
     if (runLoopRef.current) return;
+    if (siteAccessRef.current.needsGrant && activeTabRef.current?.url) {
+      const ok = await ensureOriginsOnGesture([activeTabRef.current.url]);
+      if (!ok) return;
+    }
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) return;
@@ -712,6 +865,7 @@ export function useScraperEngine() {
       tabId: tab.id
     })) as DashboardStartPickerResponse;
     if (!response.ok) {
+      if (handlePermissionRequiredError(response.error, tab.url)) return;
       setConn('connected', (tr) => tr('connection.ready'));
       setRunMessage(response.error);
       return;
@@ -730,10 +884,14 @@ export function useScraperEngine() {
         items: tr('units.matchingItem', { count: response.value.preview.itemCount })
       })
     );
-  }, [applyPreview, refreshActiveTab, setConn, setRunMessage]);
+  }, [applyPreview, ensureOriginsOnGesture, handlePermissionRequiredError, refreshActiveTab, setConn, setRunMessage]);
 
   const pickNextButton = useCallback(async () => {
     if (runLoopRef.current) return;
+    if (siteAccessRef.current.needsGrant && activeTabRef.current?.url) {
+      const ok = await ensureOriginsOnGesture([activeTabRef.current.url]);
+      if (!ok) return;
+    }
     if (!activeTabRef.current) await refreshActiveTab();
     const tab = activeTabRef.current;
     if (!tab) return;
@@ -744,6 +902,7 @@ export function useScraperEngine() {
       tabId: tab.id
     })) as DashboardPickNextResponse;
     if (!response.ok) {
+      if (handlePermissionRequiredError(response.error, tab.url)) return;
       setConn('connected', (tr) => tr('connection.ready'));
       setRunMessage(response.error);
       return;
@@ -760,7 +919,7 @@ export function useScraperEngine() {
       return next;
     });
     setRunMessage((tr) => tr('messages.nextButtonSelected'));
-  }, [refreshActiveTab, setConn, setRunMessage]);
+  }, [ensureOriginsOnGesture, handlePermissionRequiredError, refreshActiveTab, setConn, setRunMessage]);
 
   const syncFieldsToSession = useCallback(
     (fields: FieldDef[]) => {
@@ -926,6 +1085,10 @@ export function useScraperEngine() {
       setRunMessage((tr) => tr('messages.inspectOrSelectFirst'));
       return;
     }
+    if (siteAccessRef.current.needsGrant) {
+      const ok = await ensureOriginsOnGesture([tab.url]);
+      if (!ok) return;
+    }
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_PREVIEW_SELECTION',
       tabId: tab.id,
@@ -935,6 +1098,7 @@ export function useScraperEngine() {
       maxRows: extensionSettingsRef.current.maxPreviewRows
     })) as DashboardPreviewSelectionResponse;
     if (!response.ok) {
+      if (handlePermissionRequiredError(response.error, tab.url)) return;
       setRunMessage((tr) => tr('messages.previewRefreshFailed', { error: response.error }));
       return;
     }
@@ -958,7 +1122,7 @@ export function useScraperEngine() {
     setRunMessage((tr) =>
       tr('messages.previewRefreshed', { items: tr('units.item', { count: response.value.preview.itemCount }) })
     );
-  }, [setRunMessage]);
+  }, [ensureOriginsOnGesture, handlePermissionRequiredError, setRunMessage]);
 
   const saveDraft = useCallback(async () => {
     const preview = currentPreviewRef.current;
@@ -994,8 +1158,8 @@ export function useScraperEngine() {
     session.updatedAt = nowIso();
     const snapshot: SessionState = { ...session, totals: { ...session.totals } };
     activeSessionRef.current = snapshot;
-    await putSession(snapshot);
     setActiveSession(snapshot);
+    await putSession(snapshot);
   }, []);
 
   const playNotification = useCallback(() => {
@@ -1024,9 +1188,10 @@ export function useScraperEngine() {
       session.status = 'paused';
       session.lastError = TAB_CLOSED_MARKER;
       session.updatedAt = nowIso();
-      activeSessionRef.current = { ...session, totals: { ...session.totals } };
-      await putSession(activeSessionRef.current);
-      setActiveSession(activeSessionRef.current);
+      const snapshot: SessionState = { ...session, totals: { ...session.totals } };
+      activeSessionRef.current = snapshot;
+      setActiveSession(snapshot);
+      await putSession(snapshot);
       ensurePreviewFromSession(session);
       const resumeUrl = session.currentUrl || session.config.startUrl;
       setRecovery({ reason: 'tab-closed', resumeUrl });
@@ -1050,9 +1215,10 @@ export function useScraperEngine() {
       session.lastError = `${BLOCKED_MARKER_PREFIX}${blockedReason}`;
       session.currentUrl = pageUrl || session.currentUrl || session.config.startUrl;
       session.updatedAt = nowIso();
-      activeSessionRef.current = { ...session, totals: { ...session.totals } };
-      await putSession(activeSessionRef.current);
-      setActiveSession(activeSessionRef.current);
+      const snapshot: SessionState = { ...session, totals: { ...session.totals } };
+      activeSessionRef.current = snapshot;
+      setActiveSession(snapshot);
+      await putSession(snapshot);
       ensurePreviewFromSession(session);
       const friendly = formatBlockedReason(i18nInstance.t, blockedReason);
       const message = i18nInstance.t('messages.blockedPaused', { reason: friendly });
@@ -1179,6 +1345,17 @@ export function useScraperEngine() {
       return;
     }
 
+    const detailUrlFieldId =
+      settingsRef.current.detailUrlFieldId || draftFieldsRef.current.find((f) => f.kind === 'link')?.id || '';
+    const sampleUrls: Array<string | undefined | null> = [tab.url, preview.pageUrl];
+    if (detailUrlFieldId) {
+      for (const row of preview.rows) {
+        sampleUrls.push(getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl));
+      }
+    }
+    const granted = await ensureOriginsOnGesture(sampleUrls, preview.pageUrl);
+    if (!granted) return;
+
     await runDetailSampling({
       runner: runnerContext,
       preview,
@@ -1200,11 +1377,32 @@ export function useScraperEngine() {
         setColumnsRevision((r) => r + 1);
       }
     });
-  }, [isRunning, isSamplingDetails, runnerContext, setRunMessage]);
+  }, [ensureOriginsOnGesture, isRunning, isSamplingDetails, runnerContext, setRunMessage]);
 
   const pickDetailField = useCallback(
     async (targetFieldId?: string) => {
       if (runLoopRef.current || isSamplingDetails) return;
+      const preview = currentPreviewRef.current;
+      const detailUrlFieldId =
+        settingsRef.current.detailUrlFieldId ||
+        draftFieldsRef.current.find((f) => f.kind === 'link')?.id ||
+        '';
+      let sampleUrl: string | null = null;
+      if (preview && detailUrlFieldId) {
+        for (const row of preview.rows) {
+          const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
+          if (url) {
+            sampleUrl = url;
+            break;
+          }
+        }
+      }
+      const granted = await ensureOriginsOnGesture(
+        [activeTabRef.current?.url, preview?.pageUrl, sampleUrl],
+        preview?.pageUrl
+      );
+      if (!granted) return;
+
       if (!activeTabRef.current) await refreshActiveTab();
       let tab = activeTabRef.current;
       if (!tab) {
@@ -1212,44 +1410,27 @@ export function useScraperEngine() {
         return;
       }
 
-      const preview = currentPreviewRef.current;
       let openedSampleUrl: string | null = null;
       // If the active tab is still on the list page, automatically open the first
       // sample detail URL so the user can point-and-click directly on a detail page.
-      if (preview && tab.url === preview.pageUrl) {
-        const detailUrlFieldId =
-          settingsRef.current.detailUrlFieldId ||
-          draftFieldsRef.current.find((f) => f.kind === 'link')?.id ||
-          '';
-        let sampleUrl: string | null = null;
-        if (detailUrlFieldId) {
-          for (const row of preview.rows) {
-            const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
-            if (url) {
-              sampleUrl = url;
-              break;
-            }
-          }
+      if (preview && tab.url === preview.pageUrl && sampleUrl) {
+        openedSampleUrl = sampleUrl;
+        setConn('connecting', (tr) => tr('connection.picking'));
+        setRunMessage((tr) => tr('messages.openingSampleDetailPage'));
+        const nav = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_NAVIGATE_TAB',
+          tabId: tab.id,
+          url: sampleUrl
+        })) as DashboardNavigateTabResponse;
+        if (!nav.ok) {
+          setConn('connected', (tr) => tr('connection.ready'));
+          setRunMessage(nav.error);
+          return;
         }
-        if (sampleUrl) {
-          openedSampleUrl = sampleUrl;
-          setConn('connecting', (tr) => tr('connection.picking'));
-          setRunMessage((tr) => tr('messages.openingSampleDetailPage'));
-          const nav = (await browser.runtime.sendMessage({
-            type: 'DASHBOARD_NAVIGATE_TAB',
-            tabId: tab.id,
-            url: sampleUrl
-          })) as DashboardNavigateTabResponse;
-          if (!nav.ok) {
-            setConn('connected', (tr) => tr('connection.ready'));
-            setRunMessage(nav.error);
-            return;
-          }
-          tab = nav.value.tab;
-          pickedDetailTabUrlRef.current = tab.url;
-          updateTab(tab);
-          await waitForReady(runnerContext, tab.id, settingsRef.current.timeoutMs).catch(() => {});
-        }
+        tab = nav.value.tab;
+        pickedDetailTabUrlRef.current = tab.url;
+        updateTab(tab);
+        await waitForReady(runnerContext, tab.id, settingsRef.current.timeoutMs).catch(() => {});
       }
 
       setConn('connecting', (tr) => tr('connection.picking'));
@@ -1260,6 +1441,7 @@ export function useScraperEngine() {
       })) as DashboardPickDetailFieldResponse;
 
       if (!response.ok) {
+        if (handlePermissionRequiredError(response.error, tab.url)) return;
         setConn('connected', (tr) => tr('connection.ready'));
         setRunMessage(response.error);
         return;
@@ -1365,6 +1547,44 @@ export function useScraperEngine() {
         Boolean(pickedDetailTabUrlRef.current) &&
         Boolean(currentPreviewRef.current) &&
         activeTabRef.current?.url === pickedDetailTabUrlRef.current;
+
+      // Request persistent per-site permission synchronously on the click gesture
+      // whenever the run navigates across pages, fetches detail pages, uses incognito,
+      // or the current tab lacks activeTab access.
+      const cfg = settingsRef.current;
+      const preview = currentPreviewRef.current;
+      const existingSession = activeSessionRef.current;
+      const needsPersistentOrigin =
+        cfg.mode !== 'single-page' ||
+        cfg.scrapeMode === 'details' ||
+        extensionSettingsRef.current.sandboxIncognito ||
+        siteAccessRef.current.needsGrant ||
+        stayingOnPickedDetail ||
+        Boolean(opts?.forceResume);
+
+      if (needsPersistentOrigin) {
+        const urlsToAuthorize: Array<string | undefined | null> = [
+          opts?.initialUrl,
+          activeTabRef.current?.url,
+          preview?.pageUrl,
+          existingSession?.currentUrl,
+          existingSession?.config.startUrl
+        ];
+        if (cfg.mode === 'url-range' && cfg.urlTemplate.trim()) {
+          urlsToAuthorize.push(cfg.urlTemplate.trim().replace(/\{[^}]+\}/g, '1'));
+        }
+        if (cfg.scrapeMode === 'details' && preview) {
+          const detailUrlFieldId =
+            cfg.detailUrlFieldId || draftFieldsRef.current.find((f) => f.kind === 'link')?.id || '';
+          if (detailUrlFieldId) {
+            for (const row of preview.rows) {
+              urlsToAuthorize.push(getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl));
+            }
+          }
+        }
+        const ok = await ensureOriginsOnGesture(urlsToAuthorize, preview?.pageUrl);
+        if (!ok) return;
+      }
 
       if (!opts?.tabId && !stayingOnPickedDetail) {
         await refreshActiveTab();
@@ -1616,6 +1836,7 @@ export function useScraperEngine() {
       await loop;
     },
     [
+      ensureOriginsOnGesture,
       ensurePreviewFromSession,
       getConfigFromUi,
       logger,
@@ -1651,6 +1872,15 @@ export function useScraperEngine() {
   const reopenAndResume = useCallback(async () => {
     const session = activeSessionRef.current;
     if (!session || session.status !== 'paused' || isRunning) return;
+    const resumeUrls = [
+      recovery?.resumeUrl,
+      activeTabRef.current?.url,
+      session.currentUrl,
+      session.config.startUrl
+    ];
+    const granted = await ensureOriginsOnGesture(resumeUrls, session.config.startUrl);
+    if (!granted) return;
+
     if (recovery?.reason === 'blocked') {
       if (sandboxTabIdRef.current !== null) {
         try {
@@ -1700,7 +1930,7 @@ export function useScraperEngine() {
     updateTab(reopened);
     setConn('connected', (tr) => tr('connection.ready'));
     await startOrResumeRun({ tabId: reopened.id, initialUrl: reopened.url, forceResume: true });
-  }, [isRunning, recovery?.reason, recovery?.resumeUrl, refreshActiveTab, setConn, setRunMessage, startOrResumeRun, updateTab]);
+  }, [ensureOriginsOnGesture, isRunning, recovery?.reason, recovery?.resumeUrl, refreshActiveTab, setConn, setRunMessage, startOrResumeRun, updateTab]);
 
   const resumeOnCurrentTab = useCallback(async () => {
     const session = activeSessionRef.current;
@@ -1713,9 +1943,10 @@ export function useScraperEngine() {
     }
     if (tab.url) {
       session.currentUrl = tab.url;
-      activeSessionRef.current = { ...session, totals: { ...session.totals } };
-      setActiveSession(activeSessionRef.current);
-      await putSession(activeSessionRef.current);
+      const snapshot: SessionState = { ...session, totals: { ...session.totals } };
+      activeSessionRef.current = snapshot;
+      setActiveSession(snapshot);
+      await putSession(snapshot);
     }
     setRecovery(null);
     setRunMessage((tr) => tr('messages.resumedOnCurrentTab'));
@@ -1886,6 +2117,8 @@ export function useScraperEngine() {
     incognitoAllowed,
     storageSummary,
     savedSessions,
+    siteAccess,
+    grantedOrigins,
     isSamplingDetails,
     detailSamplingProgress,
 
@@ -1896,6 +2129,10 @@ export function useScraperEngine() {
     refreshStorageSummary,
     refreshSavedSessions,
     refreshIncognitoAccess,
+    refreshGrantedOrigins,
+    grantActiveSiteAccess,
+    revokeSiteOrigin,
+    revokeAllSiteOrigins,
     updateSettings,
     updateExtensionSettings,
     resetExtensionSettings,

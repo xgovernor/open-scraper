@@ -9,6 +9,7 @@ interface SettingsDrawerProps {
   settings: ExtensionSettings;
   incognitoAllowed: boolean;
   storageSummary: { sessions: number; rows: number; logs?: number };
+  grantedOrigins: string[];
   isRunning: boolean;
   onClose: () => void;
   onUpdate: (patch: Partial<ExtensionSettings>) => void;
@@ -16,6 +17,8 @@ interface SettingsDrawerProps {
   onClearHistory: () => Promise<void>;
   onDownloadLogs: () => Promise<string>;
   onOpenExtensionSettings: () => void;
+  onRevokeOrigin: (origin: string) => void;
+  onRevokeAllOrigins: () => void;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
@@ -23,13 +26,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   settings,
   incognitoAllowed,
   storageSummary,
+  grantedOrigins,
   isRunning,
   onClose,
   onUpdate,
   onReset,
   onClearHistory,
   onDownloadLogs,
-  onOpenExtensionSettings
+  onOpenExtensionSettings,
+  onRevokeOrigin,
+  onRevokeAllOrigins
 }) => {
   const { t } = useTranslation();
   const [confirmClear, setConfirmClear] = useState(false);
@@ -339,6 +345,49 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </>
                 )}
               </div>
+            </section>
+
+            <section className="settings-group settings-group-full">
+              <h3>{t('settings.siteAccessGroup')}</h3>
+              <p className="muted small" style={{ margin: 0 }}>
+                {t('settings.siteAccessHint')}
+              </p>
+              {grantedOrigins.length === 0 ? (
+                <p className="muted small" style={{ margin: 0 }}>
+                  {t('settings.siteAccessEmpty')}
+                </p>
+              ) : (
+                <>
+                  <ul className="site-access-list">
+                    {grantedOrigins.map((origin) => (
+                      <li key={origin} className="site-access-row">
+                        <span className="site-access-origin" title={origin}>
+                          {origin.replace(/\/\*$/, '')}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={isRunning}
+                          aria-label={t('settings.revokeOriginAria', { origin })}
+                          onClick={() => onRevokeOrigin(origin)}
+                        >
+                          {t('settings.revokeOrigin')}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary"
+                      disabled={isRunning}
+                      onClick={onRevokeAllOrigins}
+                    >
+                      {t('settings.revokeAllOrigins')}
+                    </button>
+                  </div>
+                </>
+              )}
             </section>
           </div>
 

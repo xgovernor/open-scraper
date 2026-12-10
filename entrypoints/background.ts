@@ -26,6 +26,12 @@ import type {
 } from '../shared/protocol';
 import { DEFAULT_EXTENSION_SETTINGS, type ContainerDna, type ElementDna, type ExtensionSettings, type LanguageSetting, type SessionDraft, type TargetTab } from '../shared/types';
 import { resolveLanguage, translateDirect } from '../shared/i18n';
+import {
+  formatPermissionRequiredError,
+  isPermissionError,
+  parsePermissionRequiredError,
+  toOriginPattern
+} from '../shared/permissions';
 import { sanitizeExtensionSettings } from '../shared/validate';
 
 const DASHBOARD_PATH = '/dashboard.html';
@@ -81,6 +87,25 @@ function tabToTarget(tab: { id?: number; url?: string; title?: string; incognito
   };
 }
 
+const activeTabAuthorizedIds = new Map<number, string>();
+let lastClickedTabId: number | null = null;
+
+async function injectContentScript(tabId: number): Promise<void> {
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId },
+      files: ['/content-scripts/content.js']
+    });
+  } catch (err) {
+    if (isPermissionError(err)) {
+      const tab = await browser.tabs.get(tabId).catch(() => null);
+      const origin = toOriginPattern(tab?.url);
+      throw new Error(formatPermissionRequiredError(origin ?? 'site'));
+    }
+    throw err;
+  }
+}
+
 async function sendToTab<T = unknown>(tabId: number, message: BackgroundToContentMessage): Promise<T> {
   try {
     return (await browser.tabs.sendMessage(tabId, message)) as T;
@@ -89,19 +114,28 @@ async function sendToTab<T = unknown>(tabId: number, message: BackgroundToConten
     const missingReceiver = msg.includes('Receiving end does not exist') || msg.includes('Could not establish connection');
     if (!missingReceiver) throw err;
 
-    await browser.scripting.executeScript({
-      target: { tabId },
-      files: ['/content-scripts/content.js']
-    });
+    await injectContentScript(tabId);
     return (await browser.tabs.sendMessage(tabId, message)) as T;
   }
 }
 
 async function getActiveTab(): Promise<TargetTab | null> {
-  const all = await browser.tabs.query({ active: true });
+  const allActive = await browser.tabs.query({ active: true });
   const dashboardUrl = browser.runtime.getURL(DASHBOARD_PATH);
-  const candidates = all.filter((t) => typeof t.id === 'number' && isSupportedPageUrl(t.url) && !t.url?.startsWith(dashboardUrl));
+  let candidates = allActive.filter(
+    (t) => typeof t.id === 'number' && isSupportedPageUrl(t.url) && !t.url?.startsWith(dashboardUrl)
+  );
+  if (candidates.length === 0) {
+    const allTabs = await browser.tabs.query({});
+    candidates = allTabs
+      .filter((t) => typeof t.id === 'number' && isSupportedPageUrl(t.url) && !t.url?.startsWith(dashboardUrl))
+      .sort((a, b) => ((b as { lastAccessed?: number }).lastAccessed ?? 0) - ((a as { lastAccessed?: number }).lastAccessed ?? 0));
+  }
   if (candidates.length === 0) return null;
+  if (lastClickedTabId !== null) {
+    const clicked = candidates.find((t) => t.id === lastClickedTabId);
+    if (clicked) return tabToTarget(clicked);
+  }
   try {
     const win = await browser.windows.getLastFocused({ windowTypes: ['normal'] });
     const inWin = candidates.find((t) => t.windowId === win.id);
@@ -244,7 +278,9 @@ async function pingTab(tabId: number): Promise<DashboardPingTabResponse> {
     if (!isContentPong(response)) return { ok: false, error: await bgT('background.unexpectedPageResponse') };
     return { ok: true, value: { result: { pageUrl: response.pageUrl, pageTitle: response.pageTitle } } };
   } catch (error) {
-    return { ok: false, error: await bgT('background.couldNotConnect', { error: toErrorMessage(error) }) };
+    const raw = toErrorMessage(error);
+    if (parsePermissionRequiredError(raw)) return { ok: false, error: raw };
+    return { ok: false, error: await bgT('background.couldNotConnect', { error: raw }) };
   }
 }
 
@@ -310,7 +346,12 @@ async function runPicker<T>(
     void sendToTab(tabId, contentMessage)
       .then(() => focusTab(tabId))
       .catch(async (error) => {
-        finish({ ok: false, error: await bgT('background.couldNotStartPicker', { error: toErrorMessage(error) }) });
+        const raw = toErrorMessage(error);
+        if (parsePermissionRequiredError(raw)) {
+          finish({ ok: false, error: raw });
+          return;
+        }
+        finish({ ok: false, error: await bgT('background.couldNotStartPicker', { error: raw }) });
       });
   });
 }
@@ -618,11 +659,31 @@ export default defineBackground(() => {
     void browser.tabs.create({ url: browser.runtime.getURL(LANDING_PATH) });
   });
 
-  browser.action.onClicked.addListener(() => {
+  browser.action.onClicked.addListener((tab) => {
+    if (typeof tab?.id === 'number' && isSupportedPageUrl(tab.url)) {
+      const origin = toOriginPattern(tab.url);
+      if (origin) {
+        activeTabAuthorizedIds.set(tab.id, origin);
+      }
+      lastClickedTabId = tab.id;
+      void injectContentScript(tab.id).catch(() => {});
+    }
     void openOrFocusDashboard();
   });
 
+  browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (!changeInfo.url) return;
+    const recordedOrigin = activeTabAuthorizedIds.get(tabId);
+    if (!recordedOrigin) return;
+    const nextOrigin = toOriginPattern(changeInfo.url);
+    if (nextOrigin !== recordedOrigin) {
+      activeTabAuthorizedIds.delete(tabId);
+    }
+  });
+
   browser.tabs.onRemoved.addListener((tabId) => {
+    activeTabAuthorizedIds.delete(tabId);
+    if (lastClickedTabId === tabId) lastClickedTabId = null;
     void setTabAssetBlocking(tabId, false);
   });
 
@@ -689,7 +750,11 @@ export default defineBackground(() => {
           maxRows,
           highlight,
           detectNext
-        }).catch(async (error) => ({ ok: false, error: await bgT('background.autoInspectFailed', { error: toErrorMessage(error) }) } as DashboardAutoInspectResponse));
+        }).catch(async (error) => {
+          const raw = toErrorMessage(error);
+          if (parsePermissionRequiredError(raw)) return { ok: false, error: raw } as DashboardAutoInspectResponse;
+          return { ok: false, error: await bgT('background.autoInspectFailed', { error: raw }) } as DashboardAutoInspectResponse;
+        });
       }
       case 'DASHBOARD_HIGHLIGHT_SELECTOR':
         if (!isFiniteNumber((message as any).tabId) || !isStr((message as any).itemSelector)) return { ok: false, error: 'Invalid payload' } as DashboardHighlightResponse;
@@ -714,7 +779,11 @@ export default defineBackground(() => {
           itemDna: m.itemDna,
           fields: m.fields,
           maxRows: m.maxRows
-        }).catch(async (error) => ({ ok: false, error: await bgT('background.previewFailed', { error: toErrorMessage(error) }) } as DashboardPreviewSelectionResponse));
+        }).catch(async (error) => {
+          const raw = toErrorMessage(error);
+          if (parsePermissionRequiredError(raw)) return { ok: false, error: raw } as DashboardPreviewSelectionResponse;
+          return { ok: false, error: await bgT('background.previewFailed', { error: raw }) } as DashboardPreviewSelectionResponse;
+        });
       }
       case 'DASHBOARD_EXTRACT_PAGE': {
         const m = message as any;
@@ -726,7 +795,11 @@ export default defineBackground(() => {
           fields: m.fields,
           waitForItems: typeof m.waitForItems === 'boolean' ? m.waitForItems : undefined,
           waitTimeoutMs: isFiniteNumber(m.waitTimeoutMs) ? m.waitTimeoutMs : undefined
-        }).catch(async (error) => ({ ok: false, error: await bgT('background.extractFailed', { error: toErrorMessage(error) }) } as DashboardExtractPageResponse));
+        }).catch(async (error) => {
+          const raw = toErrorMessage(error);
+          if (parsePermissionRequiredError(raw)) return { ok: false, error: raw } as DashboardExtractPageResponse;
+          return { ok: false, error: await bgT('background.extractFailed', { error: raw }) } as DashboardExtractPageResponse;
+        });
       }
       case 'DASHBOARD_SUGGEST_DETAIL_FIELDS': {
         const m = message as any;

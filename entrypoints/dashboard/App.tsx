@@ -29,6 +29,7 @@ export const App: React.FC = () => {
           onToggleSettings={() => {
             void engine.refreshStorageSummary();
             void engine.refreshIncognitoAccess();
+            void engine.refreshGrantedOrigins();
             setSettingsOpen((prev) => !prev);
           }}
           onToggleTheme={engine.toggleTheme}
@@ -60,6 +61,8 @@ export const App: React.FC = () => {
           onTryAnotherTable={() => void engine.tryAnotherTable()}
           onStartPicker={() => void engine.startPicker()}
           onReopenAndResume={() => void engine.reopenAndResume()}
+          siteAccess={engine.siteAccess}
+          onGrantSiteAccess={() => void engine.grantActiveSiteAccess()}
         />
       </div>
 
@@ -121,6 +124,7 @@ export const App: React.FC = () => {
         settings={engine.extensionSettings}
         incognitoAllowed={engine.incognitoAllowed}
         storageSummary={engine.storageSummary}
+        grantedOrigins={engine.grantedOrigins}
         isRunning={engine.isRunning}
         onClose={() => setSettingsOpen(false)}
         onUpdate={engine.updateExtensionSettings}
@@ -128,6 +132,8 @@ export const App: React.FC = () => {
         onClearHistory={engine.clearHistory}
         onDownloadLogs={engine.downloadLogs}
         onOpenExtensionSettings={() => void engine.openExtensionSettings()}
+        onRevokeOrigin={(origin) => void engine.revokeSiteOrigin(origin)}
+        onRevokeAllOrigins={() => void engine.revokeAllSiteOrigins()}
       />
     </div>
   );

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SiteAccessState } from '../../../shared/permissions';
 import type {
   FieldDef,
   SelectionPreview,
@@ -33,6 +34,8 @@ interface HeroSectionProps {
   onTryAnotherTable: () => void;
   onStartPicker: () => void;
   onReopenAndResume: () => void;
+  siteAccess: SiteAccessState;
+  onGrantSiteAccess: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
@@ -60,7 +63,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onStop,
   onTryAnotherTable,
   onStartPicker,
-  onReopenAndResume
+  onReopenAndResume,
+  siteAccess,
+  onGrantSiteAccess
 }) => {
   const { t } = useTranslation();
   const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
@@ -235,7 +240,35 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               </button>
             </div>
           )}
-          {(!currentPreview || draftFields.length === 0) && activeTab && (
+          {!recovery && siteAccess.needsGrant && activeTab && !isRunning && (
+            <div className="hero-recovery-actions" role="status">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary hero-permission-btn"
+                onClick={onGrantSiteAccess}
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <span>
+                  {siteAccess.hostname
+                    ? t('hero.grantSiteAccess', { host: siteAccess.hostname })
+                    : t('hero.grantSiteAccessGeneric')}
+                </span>
+              </button>
+            </div>
+          )}
+          {(!currentPreview || draftFields.length === 0) && activeTab && !siteAccess.needsGrant && (
             <div className="hero-empty-cta">
               <button
                 type="button"

@@ -337,8 +337,7 @@ async function scrollNext(
 }
 
 export default defineContentScript({
-  matches: ['http://*/*', 'https://*/*'],
-  runAt: 'document_idle',
+  registration: 'runtime',
   main() {
     const win = window as unknown as { __openscrapeInitialized?: boolean };
     if (win.__openscrapeInitialized) return;

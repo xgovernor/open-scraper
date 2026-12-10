@@ -17,8 +17,8 @@ export default defineConfig({
     default_locale: 'en',
     incognito: 'spanning',
     icons: EXTENSION_ICONS,
-    permissions: ['storage', 'tabs', 'scripting', 'declarativeNetRequest', 'webNavigation'],
-    host_permissions: ['http://*/*', 'https://*/*'],
+    permissions: ['activeTab', 'storage', 'tabs', 'scripting', 'declarativeNetRequest', 'webNavigation'],
+    optional_host_permissions: ['http://*/*', 'https://*/*'],
     action: {
       default_title: '__MSG_actionTitle__',
       default_icon: {
@@ -38,7 +38,7 @@ export default defineConfig({
           browser_specific_settings: {
             gecko: {
               id: 'openscrape@openscrape.dev',
-              strict_min_version: '115.0',
+              strict_min_version: '128.0',
               data_collection_permissions: {
                 required: ['none']
               }
@@ -64,7 +64,12 @@ export default defineConfig({
       '.aistudio/**',
       '.scratch/**',
       '.agents/**',
+      '.github/**',
       'docs/**',
+      'e2e/**',
+      'playwright.config.ts',
+      'playwright-report/**',
+      'test-results/**',
       '*.zip',
       '*.log'
     ]

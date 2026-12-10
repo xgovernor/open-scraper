@@ -18,7 +18,8 @@
     "startingIncognito": "ইনকগনিটো চালু হচ্ছে",
     "incognitoDisabled": "ইনকগনিটো নিষ্ক্রিয়",
     "incognito": "ইনকগনিটো",
-    "scraping": "স্ক্র্যাপিং চলছে"
+    "scraping": "স্ক্র্যাপিং চলছে",
+    "needsAccess": "সাইট অ্যাক্সেস প্রয়োজন"
   },
   "hero": {
     "noActivePage": "কোনো সক্রিয় পৃষ্ঠা নেই",
@@ -116,7 +117,9 @@
     "themeDarkAria": "ডার্ক থিম চালু করুন",
     "themeLightAria": "লাইট থিম চালু করুন",
     "advancedOptionsTitle": "উন্নত রান অপশন",
-    "resumeAfterCheck": "চেকের পরে চালু করুন"
+    "resumeAfterCheck": "চেকের পরে চালু করুন",
+    "grantSiteAccess": "{{host}}-এ অ্যাক্সেস দিন",
+    "grantSiteAccessGeneric": "সাইট অ্যাক্সেস দিন"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -205,7 +208,13 @@
     "storageSummary": "লোকালে সংরক্ষিত: <strong>{{sessions}}</strong>টি {{sessionLabel}}, <strong>{{rows}}</strong>টি {{rowLabel}}।",
     "clearHistory": "ইতিহাস মুছুন",
     "confirmClear": "মুছে ফেলা নিশ্চিত করুন",
-    "cancel": "বাতিল"
+    "cancel": "বাতিল",
+    "siteAccessGroup": "সাইট অ্যাক্সেস",
+    "siteAccessHint": "OpenScrape শুধুমাত্র আপনার ক্লিক করা ট্যাব বা অনুমোদিত সাইটই পড়ে।",
+    "siteAccessEmpty": "এখনও কোনো স্থায়ী সাইট অনুমতি দেওয়া হয়নি।",
+    "revokeOrigin": "প্রত্যাহার",
+    "revokeOriginAria": "{{origin}}-এর অ্যাক্সেস প্রত্যাহার করুন",
+    "revokeAllOrigins": "সব প্রত্যাহার করুন"
   },
   "units": {
     "item_one": "{{count}}টি আইটেম",
@@ -333,7 +342,12 @@
     "noSessionForLogs": "লগের জন্য কোনো স্ক্র্যাপ সেশন পাওয়া যায়নি।",
     "logsDownloaded": "{{count}}টি লগ এন্ট্রি ডাউনলোড হয়েছে।",
     "logsDownloadedEmpty": "লগ ফাইল ডাউনলোড হয়েছে (0টি এন্ট্রি)। লগ সংরক্ষণ করতে রানের আগে বিস্তারিত লগিং চালু করুন।",
-    "logsDownloadFailed": "লগ ডাউনলোড করা যায়নি: {{error}}"
+    "logsDownloadFailed": "লগ ডাউনলোড করা যায়নি: {{error}}",
+    "siteAccessRequired": "{{host}} পড়ার জন্য OpenScrape-এর অনুমতি প্রয়োজন। চালিয়ে যেতে অ্যাক্সেস দিন ক্লিক করুন।",
+    "siteAccessDenied": "{{host}}-এর জন্য অনুমতি দেওয়া হয়নি। আপনি যেকোনো সময় অ্যাক্সেস দিতে পারেন।",
+    "siteAccessGranted": "{{host}}-এর জন্য অ্যাক্সেস অনুমোদিত হয়েছে।",
+    "siteAccessRevoked": "{{host}}-এর অ্যাক্সেস প্রত্যাহার করা হয়েছে।",
+    "siteAccessRevokedAll": "সব স্থায়ী সাইট অনুমতি প্রত্যাহার করা হয়েছে।"
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",
