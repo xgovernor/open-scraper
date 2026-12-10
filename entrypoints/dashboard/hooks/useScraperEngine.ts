@@ -14,7 +14,9 @@ import type {
   DashboardCheckIncognitoResponse,
   DashboardGetActiveTabResponse,
   DashboardGetSettingsResponse,
+  DashboardNavigateTabResponse,
   DashboardOpenTabResponse,
+  DashboardPickDetailFieldResponse,
   DashboardPickNextResponse,
   DashboardPreviewSelectionResponse,
   DashboardSaveDraftResponse,
@@ -57,11 +59,13 @@ import {
   extractCurrentPage,
   handleInterrupt,
   loadSessionSeenKeys,
+  navigateTo,
   runDetailPhase,
   runDetailSampling,
   runInfiniteScroll,
   runNextButton,
   runUrlRange,
+  waitForReady,
   type CrawlRunnerContext
 } from '../engine/runner';
 import {
@@ -71,6 +75,7 @@ import {
   formatBlockedReason,
   formatRuntimeError,
   getExportFormatOptions,
+  getRowDetailUrl,
   isTabGoneError,
   nowIso,
   uid,
@@ -138,6 +143,7 @@ export function useScraperEngine() {
   const opfsTrackerRef = useRef<OpfsExportTracker>({ signature: null });
   const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastNotificationAtRef = useRef(0);
+  const pickedDetailTabUrlRef = useRef<string | null>(null);
 
   activeTabRef.current = activeTab;
   currentPreviewRef.current = currentPreview;
@@ -788,7 +794,25 @@ export function useScraperEngine() {
 
   const updateDetailField = useCallback((fieldId: string, patch: Partial<FieldDef>) => {
     setDetailFields((prev) => {
-      const next = prev.map((f) => (f.id === fieldId ? { ...f, ...patch } : f));
+      const next = prev.map((f) => {
+        if (f.id !== fieldId) return f;
+        if ('selector' in patch && patch.selector !== f.selector) {
+          const sel = (patch.selector || '').trim();
+          const source: FieldDef['source'] = sel.startsWith('jsonld:')
+            ? 'jsonld'
+            : sel === '@article-body'
+              ? 'article-body'
+              : 'selector';
+          return {
+            ...f,
+            ...patch,
+            source,
+            path: sel.startsWith('jsonld:') ? sel.slice('jsonld:'.length) : undefined,
+            labelAnchor: undefined
+          };
+        }
+        return { ...f, ...patch };
+      });
       detailFieldsRef.current = next;
       return next;
     });
@@ -810,7 +834,8 @@ export function useScraperEngine() {
           id: `detail_${uid()}`,
           name: i18nInstance.t('grid.defaultDetailColumnName', { index: prev.length + 1 }),
           kind: 'text',
-          selector: 'h1'
+          selector: 'h1',
+          source: 'selector'
         }
       ];
       detailFieldsRef.current = next;
@@ -1102,6 +1127,136 @@ export function useScraperEngine() {
     });
   }, [isRunning, isSamplingDetails, runnerContext, setRunMessage]);
 
+  const pickDetailField = useCallback(
+    async (targetFieldId?: string) => {
+      if (runLoopRef.current || isSamplingDetails) return;
+      if (!activeTabRef.current) await refreshActiveTab();
+      let tab = activeTabRef.current;
+      if (!tab) {
+        setRunMessage((tr) => tr('messages.openHttpTabFirst'));
+        return;
+      }
+
+      const preview = currentPreviewRef.current;
+      // If the active tab is still on the list page, automatically open the first
+      // sample detail URL so the user can point-and-click directly on a detail page.
+      if (preview && tab.url === preview.pageUrl) {
+        const detailUrlFieldId =
+          settingsRef.current.detailUrlFieldId ||
+          draftFieldsRef.current.find((f) => f.kind === 'link')?.id ||
+          '';
+        let sampleUrl: string | null = null;
+        if (detailUrlFieldId) {
+          for (const row of preview.rows) {
+            const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
+            if (url) {
+              sampleUrl = url;
+              break;
+            }
+          }
+        }
+        if (sampleUrl) {
+          setConn('connecting', (tr) => tr('connection.picking'));
+          setRunMessage((tr) => tr('messages.openingSampleDetailPage'));
+          const nav = (await browser.runtime.sendMessage({
+            type: 'DASHBOARD_NAVIGATE_TAB',
+            tabId: tab.id,
+            url: sampleUrl
+          })) as DashboardNavigateTabResponse;
+          if (!nav.ok) {
+            setConn('connected', (tr) => tr('connection.ready'));
+            setRunMessage(nav.error);
+            return;
+          }
+          tab = nav.value.tab;
+          pickedDetailTabUrlRef.current = tab.url;
+          updateTab(tab);
+          await waitForReady(runnerContext, tab.id, settingsRef.current.timeoutMs).catch(() => {});
+        }
+      }
+
+      setConn('connecting', (tr) => tr('connection.picking'));
+      setRunMessage((tr) => tr('messages.pickingDetailField'));
+      const response = (await browser.runtime.sendMessage({
+        type: 'DASHBOARD_PICK_DETAIL_FIELD',
+        tabId: tab.id
+      })) as DashboardPickDetailFieldResponse;
+
+      if (!response.ok) {
+        setConn('connected', (tr) => tr('connection.ready'));
+        setRunMessage(response.error);
+        return;
+      }
+
+      setConn('connected', (tr) => tr('connection.ready'));
+      const picked = response.value.field;
+      const sampleValue = response.value.sampleValue || picked.sampleValue || '';
+
+      if (targetFieldId) {
+        let updatedName = picked.name;
+        setDetailFields((prev) => {
+          const next = prev.map((existing) => {
+            if (existing.id !== targetFieldId) return existing;
+            const isDefaultName = /^detail\s*\d*$/i.test(existing.name.trim());
+            updatedName = isDefaultName ? picked.name : existing.name;
+            return {
+              ...picked,
+              id: existing.id,
+              name: updatedName,
+              sampleValue: sampleValue.slice(0, 140)
+            };
+          });
+          detailFieldsRef.current = next;
+          return next;
+        });
+        setColumnsRevision((r) => r + 1);
+        setRunMessage((tr) =>
+          tr('messages.detailFieldUpdated', {
+            name: updatedName,
+            value: sampleValue.slice(0, 60) || '-'
+          })
+        );
+        return;
+      }
+
+      let finalName = picked.name;
+      setDetailFields((prev) => {
+        const usedIds = new Set(prev.map((f) => f.id));
+        const usedNames = new Set(prev.map((f) => f.name.toLowerCase()));
+        let name = picked.name || i18nInstance.t('grid.defaultDetailColumnName', { index: prev.length + 1 });
+        const baseName = name;
+        let n = 2;
+        while (usedNames.has(name.toLowerCase())) name = `${baseName} ${n++}`;
+        finalName = name;
+
+        let id = picked.id || `detail_${uid()}`;
+        const baseId = id;
+        let m = 2;
+        while (usedIds.has(id)) id = `${baseId}_${m++}`;
+
+        const next: FieldDef[] = [
+          ...prev,
+          {
+            ...picked,
+            id,
+            name,
+            sampleValue: sampleValue.slice(0, 140)
+          }
+        ];
+        detailFieldsRef.current = next;
+        return next;
+      });
+      setColumnsRevision((r) => r + 1);
+      setRunMessage((tr) =>
+        tr('messages.detailFieldPicked', {
+          name: finalName,
+          value: sampleValue.slice(0, 60) || '-'
+        })
+      );
+    },
+    [isSamplingDetails, refreshActiveTab, runnerContext, setConn, setRunMessage, updateTab]
+  );
+
   const startOrResumeRun = useCallback(
     async (override?: { tabId?: number; initialUrl?: string; forceResume?: boolean } | unknown) => {
       const opts =
@@ -1113,7 +1268,12 @@ export function useScraperEngine() {
         return;
       }
 
-      if (!opts?.tabId) {
+      const stayingOnPickedDetail =
+        Boolean(pickedDetailTabUrlRef.current) &&
+        Boolean(currentPreviewRef.current) &&
+        activeTabRef.current?.url === pickedDetailTabUrlRef.current;
+
+      if (!opts?.tabId && !stayingOnPickedDetail) {
         await refreshActiveTab();
       }
       const tab = activeTabRef.current;
@@ -1174,7 +1334,10 @@ export function useScraperEngine() {
           config.detail = {
             enabled: true,
             urlFieldId: detailUrlFieldId,
-            fields: detailFieldsRef.current.map((f) => ({ ...f, name: f.name.replace(/^Detail:\s*/i, '') })),
+            fields: detailFieldsRef.current.map(({ sampleValue: _sv, ...f }) => ({
+              ...f,
+              name: f.name.replace(/^Detail:\s*/i, '')
+            })),
             sampleCount: Math.max(1, Math.min(10, settingsRef.current.detailSampleCount || 5))
           };
         }
@@ -1256,6 +1419,14 @@ export function useScraperEngine() {
           if (session.config.detail?.enabled && session.phase === 'details') {
             await runDetailPhase(runnerContext, session, runTabId, useSandbox);
           } else {
+            if (stayingOnPickedDetail) {
+              pickedDetailTabUrlRef.current = null;
+              if (!useSandbox && session.config.mode !== 'url-range' && initialRunUrl !== session.config.startUrl) {
+                await navigateTo(runnerContext, runTabId, session.config.startUrl, !useSandbox);
+                await waitForReady(runnerContext, runTabId, session.config.config.timeoutMs);
+                initialRunUrl = session.config.startUrl;
+              }
+            }
             if (session.config.mode === 'url-range') {
               await runUrlRange(runnerContext, session, runTabId, initialRunUrl, useSandbox);
             } else if (session.config.mode === 'next-button') {
@@ -1537,6 +1708,7 @@ export function useScraperEngine() {
     refreshPreview,
     saveDraft,
     sampleDetailFields,
+    pickDetailField,
     updateDetailField,
     removeDetailField,
     addDetailField,

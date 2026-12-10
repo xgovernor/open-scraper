@@ -15,17 +15,19 @@ import {
   hasSubstantialDetailRow
 } from '../core/blocked';
 import { autoInspectPage, buildSelectionPreview, extractRows, findItemsWithHealing } from '../core/extract';
-import { extractDetailRecord, suggestDetailFields } from '../core/detail';
-import { captureElementDna, detectNextButton, resolveNextButton } from '../core/dna';
+import { buildDetailFieldFromElement, extractDetailRecord, suggestDetailFields } from '../core/detail';
+import { captureElementDna, detectNextButton, findNearbyLabelText, resolveNextButton } from '../core/dna';
 import { normalizeText } from '../core/normalize';
 import { isElementDisabled, selectorForNextButton } from '../core/selector';
+import { waitForDomStability } from '../core/stability';
 import type { ContainerDna, ElementDna } from '../shared/types';
 
 const HOVER_OUTLINE = '2px solid #2f7df6';
 const SELECTED_OUTLINE = '2px solid #1f7a4d';
 
 let pickerActive = false;
-let pickerMode: 'item' | 'next' = 'item';
+let pickerMode: 'item' | 'next' | 'detail' = 'item';
+let pickerBasePrompt = '';
 let hovered: Element[] = [];
 let selected: Element[] = [];
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
@@ -118,6 +120,17 @@ function onMove(event: MouseEvent) {
   if (pickerMode === 'next') {
     const clickable = target.closest('a, button, [role="button"], input[type="button"], input[type="submit"]') ?? target;
     hovered = [clickable];
+  } else if (pickerMode === 'detail') {
+    hovered = [target];
+    const label = findNearbyLabelText(target);
+    const previewText = normalizeText(target.textContent || target.getAttribute('alt') || target.getAttribute('src') || '').slice(0, 60);
+    if (overlay) {
+      const hint = label
+        ? `${label}: ${previewText || '...'}`
+        : previewText;
+      overlay.textContent = hint ? `${pickerBasePrompt}\n${hint}` : pickerBasePrompt;
+      overlay.style.whiteSpace = 'pre-line';
+    }
   } else {
     try {
       const preview = buildSelectionPreview(target, 1);
@@ -166,6 +179,26 @@ function onClick(event: MouseEvent) {
       return;
     }
 
+    if (mode === 'detail') {
+      const { field, sampleValue } = buildDetailFieldFromElement(target, document);
+      clearHighlights();
+      selected = [target];
+      highlight(selected, SELECTED_OUTLINE);
+      stopPicker();
+      highlightTimer = setTimeout(() => {
+        clearOutlined(selected);
+        selected = [];
+      }, 1500);
+      sendResult({
+        type: 'CONTENT_PICKER_RESULT',
+        ok: true,
+        mode: 'detail',
+        detailField: field,
+        sampleValue
+      });
+      return;
+    }
+
     const preview = buildSelectionPreview(target, 50);
     stopPicker();
     flashSelector(preview.itemSelector, false);
@@ -178,7 +211,7 @@ function onClick(event: MouseEvent) {
   }
 }
 
-function startPicker(mode: 'item' | 'next' = 'item', promptText?: string) {
+function startPicker(mode: 'item' | 'next' | 'detail' = 'item', promptText?: string) {
   if (pickerActive) {
     const oldMode = pickerMode;
     stopPicker();
@@ -186,12 +219,14 @@ function startPicker(mode: 'item' | 'next' = 'item', promptText?: string) {
   }
   pickerActive = true;
   pickerMode = mode;
-  ensureOverlay(
+  pickerBasePrompt =
     promptText ||
-      (mode === 'next'
-        ? 'OpenScrape: Click the "Next" button or link on the page (Esc to cancel).'
-        : 'OpenScrape: Hover over an item and click to select (Esc to cancel).')
-  );
+    (mode === 'next'
+      ? 'OpenScrape: Click the "Next" button or link on the page (Esc to cancel).'
+      : mode === 'detail'
+        ? 'OpenScrape: Click any value on this detail page to capture it as a column (Esc to cancel).'
+        : 'OpenScrape: Hover over an item and click to select (Esc to cancel).');
+  ensureOverlay(pickerBasePrompt);
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKey, true);
@@ -358,6 +393,10 @@ export default defineContentScript({
         startPicker('next', message.promptText);
         return Promise.resolve({ ok: true });
       }
+      if (message?.type === 'CONTENT_PICK_DETAIL_FIELD') {
+        startPicker('detail', message.promptText);
+        return Promise.resolve({ ok: true });
+      }
       if (message?.type === 'CONTENT_PREVIEW_SELECTION') {
         try {
           const { rows, itemCount } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
@@ -397,28 +436,45 @@ export default defineContentScript({
         }
       }
       if (message?.type === 'CONTENT_SUGGEST_DETAIL_FIELDS') {
-        try {
-          const fields = suggestDetailFields(document, message.maxFields ?? 24);
-          const blocked = detectDetailBlockedReason(document, hasSubstantialDetailFields(fields));
-          return Promise.resolve({ ok: true, value: { fields, pageUrl: location.href, pageTitle: document.title || location.href, blocked } });
-        } catch (error) {
-          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
-        }
+        return (async () => {
+          try {
+            if (message.waitForStability !== false) {
+              await waitForDomStability(document, {
+                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000)
+              });
+            }
+            const fields = suggestDetailFields(document, message.maxFields ?? 24);
+            const blocked = detectDetailBlockedReason(document, hasSubstantialDetailFields(fields));
+            return {
+              ok: true,
+              value: { fields, pageUrl: location.href, pageTitle: document.title || location.href, blocked }
+            };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          }
+        })();
       }
       if (message?.type === 'CONTENT_EXTRACT_DETAIL_PAGE') {
-        try {
-          const row = extractDetailRecord(document, message.fields);
-          const blocked = detectDetailBlockedReason(document, hasSubstantialDetailRow(message.fields, row));
-          return Promise.resolve({
-            ok: true,
-            value: {
-              blocked,
-              extraction: { url: location.href, title: document.title || location.href, row }
+        return (async () => {
+          try {
+            if (message.waitForStability !== false) {
+              await waitForDomStability(document, {
+                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000)
+              });
             }
-          });
-        } catch (error) {
-          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
-        }
+            const row = extractDetailRecord(document, message.fields);
+            const blocked = detectDetailBlockedReason(document, hasSubstantialDetailRow(message.fields, row));
+            return {
+              ok: true,
+              value: {
+                blocked,
+                extraction: { url: location.href, title: document.title || location.href, row }
+              }
+            };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          }
+        })();
       }
       if (message?.type === 'CONTENT_PAGE_SNAPSHOT') {
         return Promise.resolve({ ok: true, value: getPageSnapshot(message.itemSelector, message.itemDna) });

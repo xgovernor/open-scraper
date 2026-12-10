@@ -1,4 +1,11 @@
-import { cssEscapeValue, filterStableClasses, isDynamicId } from './dna';
+import {
+  captureElementDna,
+  cssEscapeValue,
+  filterStableClasses,
+  findNearbyLabelText,
+  isDynamicId,
+  resolveElementByDna
+} from './dna';
 import { extractFieldValue, suggestFields } from './extract';
 import { normalizeText } from './normalize';
 import type { FieldDef, FieldSource, ScrapedRow } from '../shared/types';
@@ -60,28 +67,99 @@ const ARTICLE_TYPES = new Set([
   'ScholarlyArticle'
 ]);
 
+const PREFERRED_JSONLD_TYPES = [
+  'NewsArticle',
+  'Article',
+  'BlogPosting',
+  'ReportageNewsArticle',
+  'OpinionNewsArticle',
+  'Product',
+  'ProductGroup',
+  'Hospital',
+  'MedicalClinic',
+  'MedicalOrganization',
+  'Physician',
+  'Pharmacy',
+  'LocalBusiness',
+  'Restaurant',
+  'Hotel',
+  'Store',
+  'RealEstateListing',
+  'JobPosting',
+  'Recipe',
+  'Event',
+  'Course',
+  'Service',
+  'Organization',
+  'Person',
+  'Place',
+  'CivicStructure',
+  'WebPage'
+];
+
 function getJsonLdMain(doc: Document): Record<string, JsonValue> | null {
   const objects: Record<string, JsonValue>[] = [];
   const seen = new WeakSet<object>();
   for (const block of parseJsonLdBlocks(doc)) flattenJsonLd(block, objects, seen);
   if (objects.length === 0) return null;
-  const preferred = [
-    'NewsArticle', 'Article', 'BlogPosting', 'ReportageNewsArticle', 'OpinionNewsArticle',
-    'Product', 'Recipe', 'JobPosting', 'Event', 'LocalBusiness', 'Organization', 'Person', 'WebPage'
-  ];
   let best: { obj: Record<string, JsonValue>; score: number } | null = null;
   for (const obj of objects) {
     const types = jsonLdType(obj);
     let score = 0;
-    for (let i = 0; i < preferred.length; i++) {
-      if (types.includes(preferred[i])) score = Math.max(score, 200 - i);
+    for (let i = 0; i < PREFERRED_JSONLD_TYPES.length; i++) {
+      if (types.includes(PREFERRED_JSONLD_TYPES[i])) {
+        score = Math.max(score, 240 - i);
+      }
     }
-    for (const key of ['name', 'headline', 'title', 'description', 'articleBody', 'offers', 'price', 'sku', 'brand']) {
+    for (const key of [
+      'name',
+      'headline',
+      'title',
+      'description',
+      'articleBody',
+      'offers',
+      'price',
+      'sku',
+      'brand',
+      'telephone',
+      'email',
+      'address',
+      'openingHours',
+      'priceRange',
+      'jobLocation',
+      'hiringOrganization',
+      'baseSalary'
+    ]) {
       if (obj[key] != null) score += 2;
     }
     if (!best || score > best.score) best = { obj, score };
   }
   return best?.obj ?? objects[0];
+}
+
+function formatJsonLdObject(rec: Record<string, JsonValue>): string {
+  // Format PostalAddress objects cleanly as a single readable address line.
+  const addrParts = [
+    rec.streetAddress,
+    rec.addressLocality,
+    rec.addressRegion,
+    rec.postalCode,
+    typeof rec.addressCountry === 'string'
+      ? rec.addressCountry
+      : rec.addressCountry && typeof rec.addressCountry === 'object'
+        ? (rec.addressCountry as Record<string, JsonValue>).name
+        : undefined
+  ]
+    .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')
+    .map((v) => normalizeText(String(v)))
+    .filter(Boolean);
+  if (addrParts.length > 0) return addrParts.join(', ');
+
+  for (const key of ['name', 'value', '@id', 'url', 'contentUrl']) {
+    const v = rec[key];
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
+  }
+  return '';
 }
 
 function getJsonLdPath(obj: JsonValue, path: string): string {
@@ -100,21 +178,25 @@ function getJsonLdPath(obj: JsonValue, path: string): string {
   if (cur == null) return '';
   if (typeof cur === 'string' || typeof cur === 'number' || typeof cur === 'boolean') return String(cur);
   if (Array.isArray(cur)) {
+    const scalars = cur
+      .filter((v): v is string | number => typeof v === 'string' || typeof v === 'number')
+      .map((v) => String(v).trim())
+      .filter(Boolean);
+    if (scalars.length > 0) {
+      // For arrays of strings like openingHours or images: take first URL if URL, else join short values.
+      if (scalars[0].startsWith('http://') || scalars[0].startsWith('https://')) return scalars[0];
+      return scalars.length <= 4 ? scalars.join('; ') : scalars[0];
+    }
     for (const v of cur) {
-      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
-      if (v && typeof v === 'object') {
-        const name = (v as Record<string, JsonValue>).name;
-        if (typeof name === 'string' || typeof name === 'number') return String(name);
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const formatted = formatJsonLdObject(v as Record<string, JsonValue>);
+        if (formatted) return formatted;
       }
     }
     return '';
   }
   if (typeof cur === 'object') {
-    const rec = cur as Record<string, JsonValue>;
-    for (const key of ['name', '@id', 'url', 'contentUrl']) {
-      const v = rec[key];
-      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
-    }
+    return formatJsonLdObject(cur as Record<string, JsonValue>);
   }
   return '';
 }
@@ -181,16 +263,49 @@ const NOISE_CLASS_RE =
   /(?:^|[\s_-])(menu|navbar|navigation|masthead|breadcrumb|breadcrumbs|share|sharing|sharethis|social|related|recommended|comments?|cookie|newsletter|subscribe|subscription|promo|advert|advertisement|ad-slot|sponsor|sidebar|widget|toolbar|popup|modal|overlay|site-header|site-footer|header-nav|footer-nav|top-bar|search-box|search-results|gcse|gsc|google-cse|related-news|more-news|print-button|fontsize|font-size|dfp|adsense|adunit|ad-unit|banner-ad|clickbait)(?:$|[\s_-])/i;
 
 const GENERIC_NAME_RE =
-  /^(?:text|column\s*\d*|link|links?|element invisible|leaf(?:\s*\d+)?|collapsed|close menu|skip to main content|button|btn|bnbtn|enbtn)$/i;
+  /^(?:text|column\s*\d*|link|links?|element invisible|leaf(?:\s*\d+)?|collapsed|close menu|skip to main content|button|btn|bnbtn|enbtn|detail|item|value|info|field)$/i;
 
 const JUNK_VALUE_RE =
   /^(?:skip to (?:main )?content|close menu|close|menu|home|homepage|search|login|log in|sign in|sign up|subscribe|follow us|share|share this|print|comments?|related|related articles|latest|latest news|more|read more|next|previous|advertisement|advert|sponsored|download app|english|bangla|বাংলা|এখানে ক্লিক করুন|click here)$/i;
 
 const SOCIAL_VALUE_RE = /^(?:facebook|twitter|x|instagram|youtube|linkedin|whatsapp|telegram|pinterest|tiktok|email|print)$/i;
 
+const SOCIAL_HOST_RE = /(?:facebook\.com|fb\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|linkedin\.com|tiktok\.com|pinterest\.com|wa\.me|whatsapp\.com|t\.me|telegram\.me)/i;
+
+function isHeadSelector(selector: string): boolean {
+  const trimmed = selector.trim().toLowerCase();
+  return (
+    trimmed.startsWith('meta[') ||
+    trimmed.startsWith('link[') ||
+    trimmed === 'title' ||
+    trimmed.startsWith('head ') ||
+    trimmed.startsWith('head>')
+  );
+}
+
+function isDocumentAnchoredSelector(selector: string): boolean {
+  const trimmed = selector.trim().toLowerCase();
+  return (
+    trimmed.startsWith('#') ||
+    /^article(?:[\s.#[:>+~]|$)/.test(trimmed) ||
+    /^main(?:[\s.#[:>+~]|$)/.test(trimmed) ||
+    /^\[role=["']?main["']?\]/.test(trimmed) ||
+    /^body(?:[\s.#[:>+~]|$)/.test(trimmed) ||
+    /^html(?:[\s.#[:>+~]|$)/.test(trimmed)
+  );
+}
+
+function stripLeadingRootScope(selector: string): string {
+  return selector
+    .trim()
+    .replace(/^(?:article|main|\[role=["']?main["']?\])(?:\.[a-zA-Z0-9_-]+)*\s*(?:>\s*)?/i, '')
+    .trim();
+}
+
 function isHiddenElement(el: Element): boolean {
   const tag = el.tagName.toLowerCase();
   if (SKIP_TAGS.has(tag)) return true;
+  if (tag === 'meta' || tag === 'link' || tag === 'title') return false;
   if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return true;
   if (
     el.classList.contains('sr-only') ||
@@ -206,7 +321,9 @@ function isHiddenElement(el: Element): boolean {
 }
 
 function isNoiseElement(el: Element): boolean {
-  if (NOISE_TAGS.has(el.tagName.toLowerCase())) return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'meta' || tag === 'link' || tag === 'title') return false;
+  if (NOISE_TAGS.has(tag)) return true;
   const role = (el.getAttribute('role') || '').toLowerCase();
   if (NOISE_ROLES.has(role)) return true;
   const marker = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`;
@@ -226,7 +343,7 @@ function isInsideNoise(el: Element, stopAt?: Element | null): boolean {
 
 function isJunkText(value: string): boolean {
   const text = normalizeText(value);
-  if (!text || text.length < 2) return true;
+  if (!text || text.length < 1) return true;
   if (JUNK_VALUE_RE.test(text) || SOCIAL_VALUE_RE.test(text)) return true;
   if (/^[.,;:•·|\-–—_/\\]+$/.test(text)) return true;
   return false;
@@ -241,11 +358,6 @@ function linkTextLength(el: Element): number {
 
 const textLengthCache = new WeakMap<Element, number>();
 
-/**
- * Text length that ignores scripts/styles and obvious chrome. `textContent`
- * alone counts inline CSS and JSON blobs, which can make a related-news or
- * search widget look larger than the actual article.
- */
 function meaningfulTextLength(el: Element): number {
   const cached = textLengthCache.get(el);
   if (cached !== undefined) return cached;
@@ -275,7 +387,7 @@ export function extractReadableText(root: Element): string {
   const flush = () => {
     const text = normalizeText(buffer);
     buffer = '';
-    if (!text || isJunkText(text)) return;
+    if (!text || text.length < 2 || isJunkText(text)) return;
     if (lines[lines.length - 1] === text) return;
     lines.push(text);
   };
@@ -310,7 +422,7 @@ function cleanParagraphs(value: string): string {
     .replace(/\u00a0/g, ' ')
     .split('\n')
     .map((line) => normalizeText(line))
-    .filter((line) => line && !isJunkText(line));
+    .filter((line) => line && line.length >= 2 && !isJunkText(line));
   const out: string[] = [];
   for (const line of lines) {
     if (out[out.length - 1] === line) continue;
@@ -342,13 +454,36 @@ const CONTENT_ROOT_SELECTORS = [
   '.dtl'
 ];
 
+const STRUCTURED_ROOT_SELECTORS = [
+  'main',
+  '[role="main"]',
+  'article',
+  '[itemscope]',
+  '#main-content',
+  '#content',
+  '.product-detail',
+  '.listing-detail',
+  '.profile-detail',
+  '.detail-page',
+  '.detail-container',
+  '.detail-content'
+];
+
+function hasStructuredDetailSignals(el: Element): boolean {
+  if (el.querySelector('dl dt, table th, [itemprop], a[href^="tel:"], a[href^="mailto:"]')) {
+    return true;
+  }
+  const hasHeading = Boolean(el.querySelector('h1, h2'));
+  const hasTableRows = el.querySelectorAll('table tr').length >= 2;
+  const hasListPairs = el.querySelectorAll('li strong, li b, li span').length >= 2;
+  return hasHeading && (hasTableRows || hasListPairs);
+}
+
 export function findContentRoot(doc: Document): Element | null {
   const body = doc.body;
   if (!body) return doc.documentElement;
 
-  // Strong semantic containers: when one exists with real body text, trust it.
-  // This keeps classless footers and related-news widgets from winning on
-  // templates that use <div><span> paragraphs instead of <p> tags.
+  // 1) Strong semantic prose containers (articles, stories, posts).
   const explicitSelectors = CONTENT_ROOT_SELECTORS.filter(
     (selector) => selector !== 'main' && selector !== '[role="main"]'
   );
@@ -370,6 +505,7 @@ export function findContentRoot(doc: Document): Element | null {
     }
   }
 
+  // 2) Prose block voting (for news/blog templates without semantic tags).
   const scored = new Map<Element, { score: number; textLen: number }>();
   const bump = (el: Element, weight: number, bonus = 0) => {
     if (el === body || el === doc.documentElement) return;
@@ -378,8 +514,6 @@ export function findContentRoot(doc: Document): Element | null {
     else scored.set(el, { score: weight + bonus, textLen: meaningfulTextLength(el) });
   };
 
-  // Known semantic containers get a head start. More specific containers get a
-  // larger bonus so a page-wide <main> cannot swallow an <article>.
   for (const selector of CONTENT_ROOT_SELECTORS) {
     let els: Element[] = [];
     try {
@@ -399,9 +533,6 @@ export function findContentRoot(doc: Document): Element | null {
     }
   }
 
-  // Text blocks vote for their ancestors. Blocks are <p>, list/quote items and
-  // "leaf" containers whose text sits directly in inline elements (common on
-  // sites that use <div><span>paragraph</span></div> instead of <p>).
   const blocks = new Set<Element>();
   for (const el of Array.from(doc.querySelectorAll('p, blockquote, li, h1, h2, h3, time, figcaption'))) {
     blocks.add(el);
@@ -430,20 +561,39 @@ export function findContentRoot(doc: Document): Element | null {
   let bestText = 0;
   for (const [el, stat] of scored) {
     if (stat.score < 300 || stat.textLen < 250) continue;
-    // Link-heavy wrappers (site chrome, related lists) lose against focused
-    // article containers even when they contain more raw text.
     const effective = stat.score - linkTextLength(el) * 1.5;
     if (effective > bestScore * 1.02) {
       best = el;
       bestScore = effective;
       bestText = stat.textLen;
     } else if (Math.abs(effective - bestScore) <= bestScore * 0.02 && stat.textLen > bestText) {
-      // Near-tie: prefer the wider wrapper so article metadata stays inside.
       best = el;
       bestText = stat.textLen;
     }
   }
-  return best ?? body;
+  if (best) return best;
+
+  // 3) Structured low-prose detail pages (directories, hospitals, products, profiles, jobs).
+  for (const selector of STRUCTURED_ROOT_SELECTORS) {
+    let els: Element[] = [];
+    try {
+      els = Array.from(doc.querySelectorAll(selector)).slice(0, 6);
+    } catch {
+      continue;
+    }
+    const qualified = els.filter((el) => {
+      if (el === body || el === doc.documentElement) return false;
+      if (isHiddenElement(el) || isNoiseElement(el)) return false;
+      const textLen = meaningfulTextLength(el);
+      if (textLen < 35) return false;
+      return hasStructuredDetailSignals(el) || Boolean(el.querySelector('h1'));
+    });
+    if (qualified.length > 0) {
+      return qualified.sort((a, b) => meaningfulTextLength(b) - meaningfulTextLength(a))[0];
+    }
+  }
+
+  return body;
 }
 
 function findBodyContainer(doc: Document, root: Element): Element | null {
@@ -472,6 +622,8 @@ function findBodyContainer(doc: Document, root: Element): Element | null {
   let bestScore = 0;
   for (const el of candidates) {
     if (el === root || isHiddenElement(el) || isInsideNoise(el, root)) continue;
+    // Do not treat structured spec tables/dl containers as an article prose body.
+    if (el.querySelector('dl, table') && el.querySelectorAll('p').length < 2) continue;
     const textLen = meaningfulTextLength(el);
     if (textLen < 200) continue;
     const blocks = Array.from(el.querySelectorAll('p, div, section, li, blockquote'))
@@ -493,9 +645,6 @@ function findBodyContainer(doc: Document, root: Element): Element | null {
   let bestDepth = -1;
   let bestTextLen = 0;
   for (const candidate of qualified) {
-    // The body is usually most of the content mass, but pages often append
-    // related-story lists to the article wrapper. 40% of the best mass plus
-    // "deepest wins" isolates the real body without depending on <p> tags.
     if (candidate.score < bestScore * 0.4) continue;
     if (candidate.depth > bestDepth || (candidate.depth === bestDepth && candidate.textLen > bestTextLen)) {
       best = candidate.el;
@@ -557,8 +706,6 @@ export function extractArticleBody(
   const jsonText = jsonLdArticleBody(main);
   const domLength = normalizeText(domText).length;
   const jsonLength = normalizeText(jsonText).length;
-  // Prefer structured data when the DOM only rendered a teaser (common for
-  // client-rendered and paywalled news pages).
   const useJson =
     jsonLength >= 80 &&
     (domLength < 200 ? jsonLength > domLength : jsonLength > domLength * 1.5);
@@ -652,6 +799,12 @@ export function selectorCandidates(el: Element, doc: Document): string[] {
   const aria = el.getAttribute('aria-label');
   if (aria && aria.length <= 64) add(`${tag}[aria-label="${escapeAttr(aria)}"]`);
 
+  if (tag === 'a') {
+    const href = (el.getAttribute('href') || '').trim();
+    if (href.startsWith('tel:')) add('a[href^="tel:"]');
+    if (href.startsWith('mailto:')) add('a[href^="mailto:"]');
+  }
+
   const classes = semanticClasses(el);
   if (classes.length > 0) {
     const primary = `${tag}.${cssEscapeValue(classes[0])}`;
@@ -662,8 +815,6 @@ export function selectorCandidates(el: Element, doc: Document): string[] {
     }
   }
 
-  // Nearest semantic ancestors give stable paths even when the element itself
-  // has no class/id (e.g. <div class="print-tags"><div><a>Category</a>).
   let ancestor: Element | null = el.parentElement;
   for (let depth = 0; ancestor && ancestor !== doc.body && depth < 3; depth++) {
     const ancestorClass = semanticClasses(ancestor)[0];
@@ -682,20 +833,68 @@ export function selectorCandidates(el: Element, doc: Document): string[] {
 }
 
 function formatTokenLabel(raw: string): string | null {
-  const stripped = raw.replace(/^[a-z]-/i, '').replace(/[-_]+/g, ' ').trim();
-  if (!stripped || stripped.length < 2 || stripped.length > 28) return null;
+  const stripped = raw
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/^[a-z]-/i, '')
+    .replace(/[-_]+/g, ' ')
+    .trim();
+  if (!stripped || stripped.length < 2 || stripped.length > 36) return null;
   if (!/^[a-zA-Z0-9 ]+$/.test(stripped)) return null;
   return stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
+function cleanLabelAnchor(raw: string): string {
+  return normalizeText(raw)
+    .replace(/[\s:*•·\-–—]+$/, '')
+    .replace(/^[*•·\-–—\s]+/, '')
+    .trim();
+}
+
+function normalizeLabelCompare(raw: string): string {
+  return cleanLabelAnchor(raw)
+    .toLowerCase()
+    .replace(/[:：]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function inferDetailName(el: Element, fallback: string): string {
   const itemprop = (el.getAttribute('itemprop') || '').toLowerCase();
-  if (itemprop === 'headline' || itemprop === 'name') return 'Title';
-  if (itemprop === 'author') return 'Author';
-  if (itemprop === 'datepublished') return 'Published';
-  if (itemprop === 'datemodified') return 'Updated';
-  if (itemprop === 'articlebody') return 'Article Body';
-  if (itemprop === 'description') return 'Summary';
+  const itempropMap: Record<string, string> = {
+    headline: 'Title',
+    name: 'Name',
+    author: 'Author',
+    datepublished: 'Published',
+    datemodified: 'Updated',
+    articlebody: 'Article Body',
+    description: 'Summary',
+    telephone: 'Phone',
+    email: 'Email',
+    address: 'Address',
+    streetaddress: 'Address',
+    addresslocality: 'City',
+    addressregion: 'Region',
+    postalcode: 'Postal Code',
+    price: 'Price',
+    pricecurrency: 'Currency',
+    availability: 'Availability',
+    ratingvalue: 'Rating',
+    reviewcount: 'Rating Count',
+    openinghours: 'Opening Hours',
+    brand: 'Brand',
+    sku: 'SKU',
+    category: 'Category',
+    url: 'URL',
+    image: 'Image',
+    jobtitle: 'Job Title',
+    hiringorganization: 'Company',
+    basesalary: 'Salary'
+  };
+  if (itemprop && itempropMap[itemprop]) return itempropMap[itemprop];
+  if (itemprop) {
+    const formatted = formatTokenLabel(itemprop);
+    if (formatted) return formatted;
+  }
 
   const marker = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`.toLowerCase();
   if (/(?:^|[\s_-])(?:title|headline|heading)(?:$|[\s_-])/.test(marker)) {
@@ -707,6 +906,12 @@ function inferDetailName(el: Element, fallback: string): string {
   if (/(?:^|[\s_-])(?:summary|excerpt|lead|standfirst|deck|intro)(?:$|[\s_-])/.test(marker)) return 'Summary';
   if (/(?:^|[\s_-])(?:category|section|topic|breadcrumb)(?:$|[\s_-])/.test(marker)) return 'Category';
   if (/(?:^|[\s_-])(?:image|photo|thumbnail|hero)(?:$|[\s_-])/.test(marker)) return 'Image';
+  if (/(?:^|[\s_-])(?:phone|tel|telephone|mobile|hotline|contact-number)(?:$|[\s_-])/.test(marker)) return 'Phone';
+  if (/(?:^|[\s_-])(?:email|e-mail|mail)(?:$|[\s_-])/.test(marker)) return 'Email';
+  if (/(?:^|[\s_-])(?:address|location|street|venue)(?:$|[\s_-])/.test(marker)) return 'Address';
+  if (/(?:^|[\s_-])(?:price|cost|fee|salary|rate)(?:$|[\s_-])/.test(marker)) return 'Price';
+  if (/(?:^|[\s_-])(?:rating|score|stars)(?:$|[\s_-])/.test(marker)) return 'Rating';
+  if (/(?:^|[\s_-])(?:hours|timing|schedule|open)(?:$|[\s_-])/.test(marker)) return 'Opening Hours';
 
   const classLabel = semanticClasses(el).map(formatTokenLabel).find((label): label is string => Boolean(label));
   if (classLabel && !GENERIC_NAME_RE.test(classLabel)) return classLabel;
@@ -719,14 +924,20 @@ function inferDetailName(el: Element, fallback: string): string {
 /* Field construction / merge                                          */
 /* ------------------------------------------------------------------ */
 
-const STRONG_SOURCES = new Set<FieldSource>(['jsonld', 'article-body']);
+const STRONG_SOURCES = new Set<FieldSource>(['jsonld', 'article-body', 'microdata', 'label-value']);
+
+function isMetaField(field: FieldDef): boolean {
+  return field.source === 'meta' || isHeadSelector(field.selector);
+}
 
 function isStrongField(field: FieldDef): boolean {
-  return Boolean(field.source && STRONG_SOURCES.has(field.source)) ||
+  if (isMetaField(field)) return false;
+  return (
+    Boolean(field.source && STRONG_SOURCES.has(field.source)) ||
     field.selector.startsWith('jsonld:') ||
     field.selector === '@article-body' ||
-    field.selector.startsWith('meta[') ||
-    field.selector.startsWith('link[rel=');
+    Boolean(field.labelAnchor)
+  );
 }
 
 function semanticName(name: string): string {
@@ -740,7 +951,13 @@ function semanticName(name: string): string {
     description: 'Summary',
     'article body': 'Article Body',
     articlebody: 'Article Body',
-    'canonical url': 'URL'
+    'canonical url': 'URL',
+    telephone: 'Phone',
+    'phone number': 'Phone',
+    tel: 'Phone',
+    'e-mail': 'Email',
+    'email address': 'Email',
+    'street address': 'Address'
   };
   return map[text] || normalizeText(name);
 }
@@ -748,10 +965,15 @@ function semanticName(name: string): string {
 const KIND_AGNOSTIC_NAMES = new Set([
   'title', 'summary', 'author', 'published', 'updated', 'category', 'article body',
   'image', 'url', 'name', 'brand', 'sku', 'price', 'currency', 'availability',
-  'rating', 'rating count'
+  'rating', 'rating count', 'phone', 'email', 'address', 'website', 'opening hours',
+  'city', 'region', 'postal code', 'salary', 'company', 'location'
 ]);
 
 function fieldKey(field: FieldDef): string {
+  if (field.labelAnchor) {
+    const normalizedLabel = semanticName(cleanLabelAnchor(field.labelAnchor)).toLowerCase();
+    if (normalizedLabel) return `name:${normalizedLabel}`;
+  }
   const name = semanticName(field.name);
   if (name && KIND_AGNOSTIC_NAMES.has(name.toLowerCase())) return `name:${name.toLowerCase()}`;
   if (name && !GENERIC_NAME_RE.test(name)) return `${field.kind}|name:${name.toLowerCase()}`;
@@ -765,14 +987,61 @@ function selectorList(field: FieldDef): string[] {
 }
 
 function mergeFieldInto(existing: FieldDef, incoming: FieldDef): void {
-  if (isStrongField(incoming) && !isStrongField(existing)) {
+  if (!existing.sampleValue && incoming.sampleValue) {
+    existing.sampleValue = incoming.sampleValue;
+  }
+  if (!existing.labelAnchor && incoming.labelAnchor) {
+    existing.labelAnchor = incoming.labelAnchor;
+  }
+  if (!existing.dna && incoming.dna) {
+    existing.dna = incoming.dna;
+  }
+
+  // Upgrade a head <meta> field to a stronger structured or visible DOM field,
+  // preserving the <meta> selector as a fallback.
+  if (isMetaField(existing) && !isMetaField(incoming)) {
+    const prevSelector = existing.selector;
+    const fallbacks = new Set([...(existing.fallbacks || []), ...(incoming.fallbacks || [])]);
+    if (prevSelector) fallbacks.add(prevSelector);
+    fallbacks.delete(incoming.selector);
     existing.selector = incoming.selector;
     existing.source = incoming.source;
     existing.path = incoming.path;
     existing.attribute = incoming.attribute;
+    existing.kind = incoming.kind;
+    if (incoming.labelAnchor) existing.labelAnchor = incoming.labelAnchor;
+    if (incoming.dna) existing.dna = incoming.dna;
+    if (incoming.sampleValue) existing.sampleValue = incoming.sampleValue;
+    existing.fallbacks = Array.from(fallbacks).slice(0, 8);
+    return;
+  }
+
+  // Never let a <meta> field overwrite a working visible DOM or structured field;
+  // add it as a fallback instead.
+  if (isMetaField(incoming) && !isMetaField(existing)) {
+    if (incoming.selector && incoming.selector !== existing.selector) {
+      const fallbacks = new Set(existing.fallbacks || []);
+      fallbacks.add(incoming.selector);
+      existing.fallbacks = Array.from(fallbacks).slice(0, 8);
+    }
+    return;
+  }
+
+  if (isStrongField(incoming) && !isStrongField(existing)) {
+    const prevSelector = existing.selector;
+    const fallbacks = new Set([...(existing.fallbacks || []), ...(incoming.fallbacks || [])]);
+    if (prevSelector && prevSelector !== '@article-body' && !prevSelector.startsWith('jsonld:')) {
+      fallbacks.add(prevSelector);
+    }
+    fallbacks.delete(incoming.selector);
+    existing.selector = incoming.selector;
+    existing.source = incoming.source;
+    existing.path = incoming.path;
+    existing.attribute = incoming.attribute;
+    if (incoming.labelAnchor) existing.labelAnchor = incoming.labelAnchor;
+    if (incoming.dna) existing.dna = incoming.dna;
+    existing.fallbacks = Array.from(fallbacks).slice(0, 8);
   } else if (incoming.selector.startsWith('jsonld:') && existing.selector.startsWith('jsonld:')) {
-    // Keep the other structured-data path as a fallback for templates that
-    // omit one of the fields.
     if (incoming.selector !== existing.selector) {
       const fallbacks = new Set(existing.fallbacks || []);
       fallbacks.add(incoming.selector);
@@ -784,7 +1053,7 @@ function mergeFieldInto(existing: FieldDef, incoming: FieldDef): void {
     if (existing.selector && existing.selector !== '@article-body' && !existing.selector.startsWith('jsonld:')) {
       selectors.add(existing.selector);
     }
-    if (!incoming.selector.startsWith('jsonld:')) selectors.add(incoming.selector);
+    selectors.add(incoming.selector);
     for (const selector of incoming.fallbacks || []) selectors.add(selector);
     selectors.delete(existing.selector);
     existing.fallbacks = Array.from(selectors).slice(0, 8);
@@ -801,6 +1070,306 @@ function slugify(name: string, fallback: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return slug || fallback;
+}
+
+/* ------------------------------------------------------------------ */
+/* Universal Key-Value & Label-Anchor Engine                           */
+/* ------------------------------------------------------------------ */
+
+interface DiscoveredPair {
+  label: string;
+  valueEl: Element;
+  value: string;
+  kind: FieldDef['kind'];
+  attribute?: string;
+}
+
+function isReasonableLabel(raw: string): boolean {
+  const cleaned = cleanLabelAnchor(raw);
+  if (cleaned.length < 2 || cleaned.length > 44) return false;
+  if (/^\d+(?:[.,:/-]\d+)*$/.test(cleaned)) return false;
+  if (/^https?:\/\//i.test(cleaned)) return false;
+  if (JUNK_VALUE_RE.test(cleaned) || /^[.,;:•·|\-–—_/\\]+$/.test(cleaned)) return false;
+  // Labels shouldn't be full sentences with many words.
+  if (cleaned.split(/\s+/).length > 6) return false;
+  return true;
+}
+
+function stripLeadingLabel(value: string, labelAnchor?: string): string {
+  const cleanVal = normalizeText(value);
+  if (!labelAnchor || !cleanVal) return cleanVal;
+  const escaped = cleanLabelAnchor(labelAnchor).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = cleanVal.match(new RegExp(`^${escaped}\\s*[:：\\-–—]?\\s*(.+)$`, 'i'));
+  return match && match[1] ? normalizeText(match[1]) : cleanVal;
+}
+
+function parseInlineLabelValue(text: string): { label: string; value: string } | null {
+  const clean = normalizeText(text);
+  if (!clean || clean.length < 5 || clean.length > 300) return null;
+  const match = clean.match(/^([^:：]{2,42})\s*[:：]\s*(.+)$/);
+  if (!match) return null;
+  const label = cleanLabelAnchor(match[1]);
+  const value = normalizeText(match[2]);
+  if (!isReasonableLabel(label) || !value || isJunkText(value)) return null;
+  // Avoid false positives on URLs ("http://...") or timestamps ("12:30 PM").
+  if (/^https?$/i.test(label) || /^\d+$/.test(label)) return null;
+  return { label, value };
+}
+
+function inferPairKind(el: Element): { kind: FieldDef['kind']; attribute?: string } {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'img') return { kind: 'image' };
+  const anchor = tag === 'a' ? el : el.querySelector('a[href]');
+  if (anchor) {
+    const href = (anchor.getAttribute('href') || '').trim();
+    const text = normalizeText(anchor.textContent).toLowerCase();
+    if (
+      /^https?:\/\//i.test(href) &&
+      !SOCIAL_HOST_RE.test(href) &&
+      (/^(?:website|visit|official|homepage|open|view|link|site|map|directions)/.test(text) || text.length < 4)
+    ) {
+      return { kind: 'link' };
+    }
+  }
+  return { kind: 'text' };
+}
+
+function extractKeyValuePairs(root: Element, bodyContainer: Element | null): DiscoveredPair[] {
+  const pairs: DiscoveredPair[] = [];
+  const seenElements = new Set<Element>();
+
+  const pushPair = (labelRaw: string, valueEl: Element, explicitValue?: string) => {
+    if (seenElements.has(valueEl)) return;
+    if (isHiddenElement(valueEl) || isInsideNoise(valueEl, root)) return;
+    if (bodyContainer && (valueEl === bodyContainer || bodyContainer.contains(valueEl))) return;
+    const label = cleanLabelAnchor(labelRaw);
+    if (!isReasonableLabel(label)) return;
+
+    const { kind, attribute } = inferPairKind(valueEl);
+    const rawVal = explicitValue ?? valueFromElement(valueEl, kind, attribute);
+    const value = kind === 'text' ? stripLeadingLabel(rawVal, label) : rawVal;
+    if (!value || isJunkText(value) || value.length > 400) return;
+
+    seenElements.add(valueEl);
+    pairs.push({ label, valueEl, value, kind, attribute });
+  };
+
+  // 1) Definition lists: <dl><dt>Label</dt><dd>Value</dd></dl>
+  for (const dt of Array.from(root.querySelectorAll('dl dt')).slice(0, 40)) {
+    if (isHiddenElement(dt) || isInsideNoise(dt, root)) continue;
+    let next = dt.nextElementSibling;
+    while (next && next.tagName.toLowerCase() !== 'dd' && next.tagName.toLowerCase() !== 'dt') {
+      next = next.nextElementSibling;
+    }
+    if (next && next.tagName.toLowerCase() === 'dd') {
+      pushPair(dt.textContent || '', next);
+    }
+  }
+
+  // 2) Spec / info tables: <tr><th>Label</th><td>Value</td></tr> or 2-col <tr><td>Label</td><td>Value</td></tr>
+  for (const tr of Array.from(root.querySelectorAll('table tr')).slice(0, 60)) {
+    if (isHiddenElement(tr) || isInsideNoise(tr, root)) continue;
+    const cells = Array.from(tr.children).filter((c) => {
+      const tag = c.tagName.toLowerCase();
+      return (tag === 'th' || tag === 'td') && !isHiddenElement(c);
+    });
+    if (cells.length === 2) {
+      const [first, second] = cells;
+      const firstTag = first.tagName.toLowerCase();
+      const firstText = normalizeText(first.textContent);
+      const secondText = normalizeText(second.textContent);
+      if (firstTag === 'th' || (isReasonableLabel(firstText) && secondText && firstText !== secondText)) {
+        pushPair(firstText, second);
+      }
+    }
+  }
+
+  // 3) Inline "Label: Value" items and 2-child flex/grid key-value rows
+  const rowCandidates = Array.from(root.querySelectorAll('li, p, div')).slice(0, 260);
+  for (const container of rowCandidates) {
+    if (isHiddenElement(container) || isInsideNoise(container, root)) continue;
+    if (bodyContainer && (container === bodyContainer || bodyContainer.contains(container))) continue;
+    if (container.closest('dl, table')) continue;
+    // Skip large wrapper divs containing many nested block containers.
+    if (container.querySelector('table, dl, ul, ol, article, section')) continue;
+
+    const visibleChildren = Array.from(container.children).filter((c) => !isHiddenElement(c));
+
+    // 3a) Two-child key-value row (common in Tailwind/Bootstrap/React detail cards)
+    if (visibleChildren.length === 2) {
+      const [first, second] = visibleChildren;
+      const firstTag = first.tagName.toLowerCase();
+      const secondTag = second.tagName.toLowerCase();
+      if (
+        !['img', 'svg', 'button', 'input', 'a'].includes(firstTag) &&
+        !['button', 'input'].includes(secondTag) &&
+        first.children.length <= 2 &&
+        second.querySelectorAll('div, p, li').length <= 3
+      ) {
+        const labelText = normalizeText(first.textContent);
+        const valueText = normalizeText(second.textContent);
+        if (isReasonableLabel(labelText) && valueText && labelText !== valueText) {
+          pushPair(labelText, second);
+          continue;
+        }
+      }
+    }
+
+    // 3b) Inline bold/strong/span label followed by text in the same block:
+    // e.g. <li><strong>Phone:</strong> +880-1711-000000</li>
+    if (visibleChildren.length >= 1 && visibleChildren.length <= 2) {
+      const first = visibleChildren[0];
+      const firstTag = first.tagName.toLowerCase();
+      if (['strong', 'b', 'label', 'span', 'dt'].includes(firstTag)) {
+        const labelRaw = normalizeText(first.textContent);
+        const fullText = normalizeText(container.textContent);
+        if (
+          isReasonableLabel(labelRaw) &&
+          fullText.length > labelRaw.length + 1 &&
+          fullText.toLowerCase().startsWith(labelRaw.toLowerCase())
+        ) {
+          const remainder = stripLeadingLabel(fullText, labelRaw);
+          if (remainder && remainder !== fullText) {
+            const targetEl = visibleChildren.length === 2 ? visibleChildren[1] : container;
+            pushPair(labelRaw, targetEl, remainder);
+            continue;
+          }
+        }
+      }
+    }
+
+    // 3c) Plain text "Label: Value" leaf block (e.g. <p>Beds: 250</p> or <li>Address: Dhaka</li>)
+    if (visibleChildren.length === 0) {
+      const parsed = parseInlineLabelValue(container.textContent || '');
+      if (parsed) {
+        pushPair(parsed.label, container, parsed.value);
+      }
+    }
+  }
+
+  // 4) Contact links inside content root (tel:, mailto:, external website)
+  const telEl = root.querySelector('a[href^="tel:"]');
+  if (telEl && !isHiddenElement(telEl) && !isInsideNoise(telEl, root)) {
+    const telVal = normalizeText(telEl.textContent) || (telEl.getAttribute('href') || '').replace(/^tel:/i, '').trim();
+    if (telVal) pushPair('Phone', telEl, telVal);
+  }
+
+  const mailEl = root.querySelector('a[href^="mailto:"]');
+  if (mailEl && !isHiddenElement(mailEl) && !isInsideNoise(mailEl, root)) {
+    const mailVal = normalizeText(mailEl.textContent) || (mailEl.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0].trim();
+    if (mailVal) pushPair('Email', mailEl, mailVal);
+  }
+
+  return pairs;
+}
+
+/**
+ * Resolve a detail value by its semantic label text (e.g. "Phone", "Beds",
+ * "Address") across `<dl>`, spec `<table>`, two-child flex/grid rows, and
+ * inline `Label: Value` blocks. Immune to DOM reordering and CSS hash churn.
+ */
+export function resolveByLabelAnchor(
+  doc: Document,
+  root: Element | null,
+  labelAnchor: string,
+  kind: FieldDef['kind'],
+  attribute?: string
+): { el: Element; value: string } | null {
+  const targetNorm = normalizeLabelCompare(labelAnchor);
+  if (!targetNorm) return null;
+
+  const scope = root ?? doc.body ?? doc.documentElement;
+  if (!scope) return null;
+
+  const matchesLabel = (candidate: string): boolean => {
+    const norm = normalizeLabelCompare(candidate);
+    if (!norm) return false;
+    return norm === targetNorm;
+  };
+
+  // 1) <dl> dt -> dd
+  for (const dt of Array.from(scope.querySelectorAll('dl dt'))) {
+    if (isHiddenElement(dt) || isInsideNoise(dt, scope)) continue;
+    if (!matchesLabel(dt.textContent || '')) continue;
+    let next = dt.nextElementSibling;
+    while (next && next.tagName.toLowerCase() !== 'dd' && next.tagName.toLowerCase() !== 'dt') {
+      next = next.nextElementSibling;
+    }
+    if (next && next.tagName.toLowerCase() === 'dd' && !isHiddenElement(next)) {
+      const value = valueFromElement(next, kind, attribute);
+      if (value && !isJunkText(value)) return { el: next, value };
+    }
+  }
+
+  // 2) <table> tr (th+td or 2-col td+td)
+  for (const tr of Array.from(scope.querySelectorAll('table tr'))) {
+    if (isHiddenElement(tr) || isInsideNoise(tr, scope)) continue;
+    const cells = Array.from(tr.children).filter((c) => {
+      const tag = c.tagName.toLowerCase();
+      return (tag === 'th' || tag === 'td') && !isHiddenElement(c);
+    });
+    if (cells.length >= 2 && matchesLabel(cells[0].textContent || '')) {
+      const value = valueFromElement(cells[1], kind, attribute);
+      if (value && !isJunkText(value)) return { el: cells[1], value };
+    }
+  }
+
+  // 3) 2-child flex/grid rows & inline Label: Value elements
+  for (const container of Array.from(scope.querySelectorAll('li, p, div')).slice(0, 350)) {
+    if (isHiddenElement(container) || isInsideNoise(container, scope)) continue;
+    if (container.querySelector('table, dl, ul, ol, article, section')) continue;
+
+    const visibleChildren = Array.from(container.children).filter((c) => !isHiddenElement(c));
+    if (visibleChildren.length === 2 && matchesLabel(visibleChildren[0].textContent || '')) {
+      const valueEl = visibleChildren[1];
+      const raw = valueFromElement(valueEl, kind, attribute);
+      const value = kind === 'text' ? stripLeadingLabel(raw, labelAnchor) : raw;
+      if (value && !isJunkText(value)) return { el: valueEl, value };
+    }
+
+    if (visibleChildren.length >= 1 && visibleChildren.length <= 2) {
+      const first = visibleChildren[0];
+      const firstTag = first.tagName.toLowerCase();
+      if (['strong', 'b', 'label', 'span', 'dt'].includes(firstTag) && matchesLabel(first.textContent || '')) {
+        const targetEl = visibleChildren.length === 2 ? visibleChildren[1] : container;
+        const raw = valueFromElement(targetEl, kind, attribute);
+        const value = kind === 'text' ? stripLeadingLabel(raw, labelAnchor) : raw;
+        if (value && !isJunkText(value)) return { el: targetEl, value };
+      }
+    }
+
+    if (visibleChildren.length === 0) {
+      const parsed = parseInlineLabelValue(container.textContent || '');
+      if (parsed && matchesLabel(parsed.label)) {
+        const value = kind === 'text' ? parsed.value : valueFromElement(container, kind, attribute);
+        if (value && !isJunkText(value)) return { el: container, value };
+      }
+    }
+  }
+
+  // 4) Contact link semantic fallbacks for Phone / Email
+  if (['phone', 'telephone', 'mobile', 'hotline', 'contact'].includes(targetNorm)) {
+    const tel = scope.querySelector('a[href^="tel:"]');
+    if (tel && !isHiddenElement(tel) && !isInsideNoise(tel, scope)) {
+      const val =
+        kind === 'link'
+          ? valueFromElement(tel, 'link', attribute)
+          : normalizeText(tel.textContent) || (tel.getAttribute('href') || '').replace(/^tel:/i, '').trim();
+      if (val) return { el: tel, value: val };
+    }
+  }
+  if (['email', 'e-mail', 'mail'].includes(targetNorm)) {
+    const mail = scope.querySelector('a[href^="mailto:"]');
+    if (mail && !isHiddenElement(mail) && !isInsideNoise(mail, scope)) {
+      const val =
+        kind === 'link'
+          ? valueFromElement(mail, 'link', attribute)
+          : normalizeText(mail.textContent) || (mail.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0].trim();
+      if (val) return { el: mail, value: val };
+    }
+  }
+
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -827,35 +1396,38 @@ function createBuilder(): FieldBuilder {
     usedNames,
     seenValues,
     push(field, value) {
-      const key = fieldKey(field);
+      const cleanValue = value == null ? '' : normalizeText(value);
+      const enrichedField: FieldDef =
+        cleanValue && !field.sampleValue
+          ? { ...field, sampleValue: cleanValue.slice(0, 140) }
+          : field;
+
+      const key = fieldKey(enrichedField);
       const existing = out.find((candidate) => fieldKey(candidate) === key);
       if (existing) {
-        mergeFieldInto(existing, field);
+        mergeFieldInto(existing, enrichedField);
         return;
       }
 
-      // The same element discovered under two names (e.g. a semantic "Category"
-      // rule and the visible label "রাজধানী") is one column, not two.
-      const selector = field.selector;
+      const selector = enrichedField.selector;
       if (selector && selector !== '@article-body' && !selector.startsWith('jsonld:')) {
         const sameSelector = out.find(
           (candidate) =>
             candidate.selector === selector || (candidate.fallbacks || []).includes(selector)
         );
         if (sameSelector) {
-          mergeFieldInto(sameSelector, field);
+          mergeFieldInto(sameSelector, enrichedField);
           return;
         }
       }
 
-      const cleanValue = value == null ? '' : normalizeText(value);
       if (cleanValue && cleanValue.length >= 8) {
         const valueKey = cleanValue.toLowerCase().slice(0, 160);
-        if (field.name !== 'Article Body' && seenValues.has(valueKey)) return;
+        if (enrichedField.name !== 'Article Body' && seenValues.has(valueKey)) return;
         seenValues.add(valueKey);
       }
 
-      let name = normalizeText(field.name) || 'Detail';
+      let name = normalizeText(enrichedField.name) || 'Detail';
       const baseName = name;
       let n = 2;
       while (usedNames.has(name.toLowerCase())) name = `${baseName} ${n++}`;
@@ -867,7 +1439,7 @@ function createBuilder(): FieldBuilder {
       while (usedIds.has(id)) id = `${baseId}_${m++}`;
       usedIds.add(id);
 
-      out.push({ ...field, id, name });
+      out.push({ ...enrichedField, id, name });
     }
   };
   return builder;
@@ -882,8 +1454,13 @@ function firstMeaningful(root: Element, selectors: string[]): Element | null {
       els = [];
     }
     for (const el of els) {
-      if (isHiddenElement(el) || isInsideNoise(el)) continue;
-      if (normalizeText(el.textContent).length > 0) return el;
+      if (isHiddenElement(el) || isInsideNoise(el, root)) continue;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'img' || tag === 'source') {
+        if (el.getAttribute('src') || el.getAttribute('srcset') || el.getAttribute('data-src')) return el;
+        continue;
+      }
+      if (normalizeText(el.textContent).length > 0 || el.getAttribute('content')) return el;
     }
   }
   return null;
@@ -892,25 +1469,41 @@ function firstMeaningful(root: Element, selectors: string[]): Element | null {
 function valueFromElement(el: Element, kind: FieldDef['kind'], attribute?: string): string {
   const tag = el.tagName.toLowerCase();
   if (kind === 'link') {
+    const anchor = tag === 'a' ? el : el.querySelector('a[href]');
+    const target = anchor || el;
     return (
-      el.getAttribute('href') ||
-      (el as HTMLAnchorElement).href ||
-      (attribute ? el.getAttribute(attribute) : '') ||
-      el.getAttribute('content') ||
+      target.getAttribute('href') ||
+      (target as HTMLAnchorElement).href ||
+      (attribute ? target.getAttribute(attribute) : '') ||
+      target.getAttribute('content') ||
       ''
     );
   }
   if (kind === 'image') {
-    if (tag === 'img' || tag === 'source') {
-      return el.getAttribute('src') || el.getAttribute('srcset') || (attribute ? el.getAttribute(attribute) : '') || '';
+    const img = tag === 'img' || tag === 'source' ? el : el.querySelector('img');
+    const target = img || el;
+    const tTag = target.tagName.toLowerCase();
+    if (tTag === 'img' || tTag === 'source') {
+      return (
+        target.getAttribute('src') ||
+        target.getAttribute('data-src') ||
+        target.getAttribute('srcset') ||
+        (attribute ? target.getAttribute(attribute) : '') ||
+        ''
+      );
     }
-    return el.getAttribute('content') || (attribute ? el.getAttribute(attribute) : '') ||
-      el.getAttribute('src') || el.getAttribute('href') || '';
+    return (
+      target.getAttribute('content') ||
+      (attribute ? target.getAttribute(attribute) : '') ||
+      target.getAttribute('src') ||
+      target.getAttribute('href') ||
+      ''
+    );
   }
   if (attribute && kind !== 'text') return normalizeText(el.getAttribute(attribute));
   if (tag === 'meta') return normalizeText(el.getAttribute('content'));
   if (tag === 'time') return normalizeText(el.getAttribute('datetime') || el.textContent);
-  return normalizeText(el.textContent);
+  return normalizeText(el.textContent) || normalizeText(el.getAttribute('content'));
 }
 
 function jsonLdCandidates(isArticle: boolean): Array<{ name: string; path: string; kind: FieldDef['kind'] }> {
@@ -926,15 +1519,30 @@ function jsonLdCandidates(isArticle: boolean): Array<{ name: string; path: strin
     { name: 'Author', path: 'author.0.name', kind: 'text' },
     { name: 'Published', path: 'datePublished', kind: 'text' },
     { name: 'Updated', path: 'dateModified', kind: 'text' },
+    { name: 'Phone', path: 'telephone', kind: 'text' },
+    { name: 'Email', path: 'email', kind: 'text' },
+    { name: 'Address', path: 'address', kind: 'text' },
+    { name: 'Address', path: 'address.streetAddress', kind: 'text' },
+    { name: 'City', path: 'address.addressLocality', kind: 'text' },
+    { name: 'Region', path: 'address.addressRegion', kind: 'text' },
+    { name: 'Postal Code', path: 'address.postalCode', kind: 'text' },
+    { name: 'Opening Hours', path: 'openingHours', kind: 'text' },
+    { name: 'Price Range', path: 'priceRange', kind: 'text' },
     { name: 'Brand', path: 'brand.name', kind: 'text' },
     { name: 'Brand', path: 'brand', kind: 'text' },
     { name: 'SKU', path: 'sku', kind: 'text' },
+    { name: 'Category', path: 'category', kind: 'text' },
     { name: 'Price', path: 'offers.price', kind: 'text' },
     { name: 'Price', path: 'offers.0.price', kind: 'text' },
     { name: 'Currency', path: 'offers.priceCurrency', kind: 'text' },
     { name: 'Currency', path: 'offers.0.priceCurrency', kind: 'text' },
     { name: 'Availability', path: 'offers.availability', kind: 'text' },
     { name: 'Availability', path: 'offers.0.availability', kind: 'text' },
+    { name: 'Company', path: 'hiringOrganization.name', kind: 'text' },
+    { name: 'Location', path: 'jobLocation.address.addressLocality', kind: 'text' },
+    { name: 'Employment Type', path: 'employmentType', kind: 'text' },
+    { name: 'Salary', path: 'baseSalary.value.value', kind: 'text' },
+    { name: 'Salary', path: 'baseSalary.value', kind: 'text' },
     { name: 'Rating', path: 'aggregateRating.ratingValue', kind: 'text' },
     { name: 'Rating Count', path: 'aggregateRating.reviewCount', kind: 'text' },
     { name: 'Image', path: 'image', kind: 'image' },
@@ -948,14 +1556,17 @@ const SEMANTIC_RULES: Array<{ name: string; kind: FieldDef['kind']; selectors: s
     name: 'Title',
     kind: 'text',
     selectors: [
-      '[itemprop="headline"]', 'h1', '.title_detail', '.article-title', '.headline',
-      '.post-title', '.entry-title', '.article__title', '.title'
+      '[itemprop="headline"]', '[itemprop="name"]', 'h1', '.title_detail', '.article-title', '.headline',
+      '.post-title', '.entry-title', '.article__title', '.product-title', '.title'
     ]
   },
   {
     name: 'Summary',
     kind: 'text',
-    selectors: ['.intro', '.summary', '.excerpt', '.lead', '.standfirst', '.deck', '.article-summary', '[itemprop="description"]']
+    selectors: [
+      '.intro', '.summary', '.excerpt', '.lead', '.standfirst', '.deck',
+      '.article-summary', '.product-description', '[itemprop="description"]'
+    ]
   },
   {
     name: 'Author',
@@ -979,10 +1590,15 @@ const SEMANTIC_RULES: Array<{ name: string; kind: FieldDef['kind']; selectors: s
     selectors: ['[itemprop="dateModified"]', '.updated', '.modified', '.update-date']
   },
   {
+    name: 'Price',
+    kind: 'text',
+    selectors: ['[itemprop="price"]', '.price', '.product-price', '.sale-price', '[data-testid="price"]']
+  },
+  {
     name: 'Category',
     kind: 'text',
     selectors: [
-      '[rel="category"]', '.category', '.section-name', '.article-section',
+      '[rel="category"]', '[itemprop="category"]', '.category', '.section-name', '.article-section',
       '.breadcrumb a:last-child', '.print-tags a', '.tag-list a', '.article-tags a',
       '.post-tags a', '.tags a'
     ]
@@ -990,7 +1606,10 @@ const SEMANTIC_RULES: Array<{ name: string; kind: FieldDef['kind']; selectors: s
   {
     name: 'Image',
     kind: 'image',
-    selectors: ['[itemprop="image"]', '.article-body img', '.article-content img', '.post-content img', 'article img']
+    selectors: [
+      '[itemprop="image"]', '.product-image img', '.gallery img',
+      '.article-body img', '.article-content img', '.post-content img', 'article img', 'main img'
+    ]
   }
 ];
 
@@ -1002,6 +1621,8 @@ const META_RULES: Array<{ name: string; kind: FieldDef['kind']; selector: string
   { name: 'URL', kind: 'link', selector: 'link[rel="canonical"]', attribute: 'href' }
 ];
 
+const SKIP_MICRODATA_PROPS = new Set(['articlebody', 'itemlistelement', 'position', 'item']);
+
 export function suggestDetailFields(doc: Document = document, maxFields = 24): FieldDef[] {
   const builder = createBuilder();
   const root = findContentRoot(doc);
@@ -1009,7 +1630,7 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
   const main = getJsonLdMain(doc);
   const article = Boolean(main && jsonLdType(main).some((type) => ARTICLE_TYPES.has(type)));
 
-  // 1) Structured data: the most stable source across detail pages.
+  // 1) Structured data (JSON-LD): the most stable source across detail pages.
   if (main) {
     for (const candidate of jsonLdCandidates(article)) {
       const raw = getJsonLdPath(main, candidate.path);
@@ -1030,25 +1651,72 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
     }
   }
 
-  // 2) Article body (DOM first, JSON-LD articleBody as fallback).
-  const bodyText = extractArticleBody(doc, root, bodyContainer, main);
-  if (normalizeText(bodyText).length >= 80) {
-    builder.push(
-      { id: '', name: 'Article Body', kind: 'text', selector: '@article-body', source: 'article-body' },
-      bodyText
-    );
+  // 2) Microdata ([itemprop]) inside content root (covers products, directories, recipes, events, jobs).
+  if (root) {
+    for (const el of Array.from(root.querySelectorAll('[itemprop]')).slice(0, 60)) {
+      if (builder.out.length >= maxFields) break;
+      if (isHiddenElement(el) || isInsideNoise(el, root)) continue;
+      const prop = (el.getAttribute('itemprop') || '').trim();
+      if (!prop || SKIP_MICRODATA_PROPS.has(prop.toLowerCase())) continue;
+      if (el.hasAttribute('itemscope') && el.querySelector('[itemprop]')) continue;
+      const tag = el.tagName.toLowerCase();
+      const kind: FieldDef['kind'] =
+        tag === 'img' || prop.toLowerCase() === 'image'
+          ? 'image'
+          : (tag === 'a' || tag === 'link') && prop.toLowerCase() === 'url'
+            ? 'link'
+            : 'text';
+      const attribute = tag === 'meta' ? 'content' : undefined;
+      const value = valueFromElement(el, kind, attribute);
+      if (!value || isJunkText(value) || value.length > 400) continue;
+      const selectors = selectorCandidates(el, doc);
+      const itempropSelector = `${tag}[itemprop="${escapeAttr(prop)}"]`;
+      const ordered = [itempropSelector, ...selectors.filter((s) => s !== itempropSelector)];
+      const labelAnchor = findNearbyLabelText(el);
+      builder.push(
+        {
+          id: '',
+          name: inferDetailName(el, formatTokenLabel(prop) || prop) || prop,
+          kind,
+          selector: ordered[0],
+          fallbacks: ordered.slice(1, 6),
+          attribute,
+          source: 'microdata',
+          labelAnchor,
+          dna: captureElementDna(el, root, labelAnchor)
+        },
+        value
+      );
+    }
   }
 
-  // 3) Visible metadata inside the content container.
+  // 3) Article body (DOM first, JSON-LD articleBody as fallback) — only for prose-rich pages.
+  const hasProseArticle =
+    article ||
+    Boolean(bodyContainer) ||
+    Boolean(main && jsonLdArticleBody(main).length >= 80) ||
+    Boolean(root && root.querySelectorAll('p').length >= 2);
+  if (hasProseArticle) {
+    const bodyText = extractArticleBody(doc, root, bodyContainer, main);
+    if (normalizeText(bodyText).length >= 80) {
+      builder.push(
+        { id: '', name: 'Article Body', kind: 'text', selector: '@article-body', source: 'article-body' },
+        bodyText
+      );
+    }
+  }
+
+  // 4) Visible semantic metadata inside the content container.
   if (root) {
     for (const rule of SEMANTIC_RULES) {
-      if (rule.name === 'Image') continue; // handles <img> separately below
+      if (rule.name === 'Image') continue;
       const el = firstMeaningful(root, rule.selectors);
       if (!el) continue;
       const value = valueFromElement(el, rule.kind, rule.attribute);
       if (!value || isJunkText(value)) continue;
       const selectors = selectorCandidates(el, doc);
       if (selectors.length === 0) continue;
+      const labelAnchor = findNearbyLabelText(el);
       builder.push(
         {
           id: '',
@@ -1056,7 +1724,10 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
           kind: rule.kind,
           selector: selectors[0],
           fallbacks: selectors.slice(1, 6),
-          attribute: rule.attribute
+          attribute: rule.attribute,
+          source: 'selector',
+          labelAnchor,
+          dna: captureElementDna(el, root, labelAnchor)
         },
         value
       );
@@ -1068,14 +1739,47 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
       const selectors = selectorCandidates(imageEl, doc);
       if (value && selectors.length > 0) {
         builder.push(
-          { id: '', name: 'Image', kind: 'image', selector: selectors[0], fallbacks: selectors.slice(1, 6) },
+          {
+            id: '',
+            name: 'Image',
+            kind: 'image',
+            selector: selectors[0],
+            fallbacks: selectors.slice(1, 6),
+            source: 'selector',
+            dna: captureElementDna(imageEl, root)
+          },
           value
         );
       }
     }
   }
 
-  // 4) Meta tags (head) as a cross-check for title/summary/image/date.
+  // 5) Universal Key-Value & Contact Extraction (<dl>, spec <table>, Label: Value, flex/grid rows, tel/mailto).
+  if (root) {
+    const pairs = extractKeyValuePairs(root, bodyContainer);
+    for (const pair of pairs) {
+      if (builder.out.length >= maxFields) break;
+      const selectors = selectorCandidates(pair.valueEl, doc);
+      const primary = selectors[0] || structuralSelector(pair.valueEl, doc);
+      if (!primary) continue;
+      builder.push(
+        {
+          id: '',
+          name: semanticName(pair.label),
+          kind: pair.kind,
+          selector: primary,
+          fallbacks: selectors.slice(1, 6),
+          attribute: pair.attribute,
+          source: 'label-value',
+          labelAnchor: pair.label,
+          dna: captureElementDna(pair.valueEl, root, pair.label)
+        },
+        pair.value
+      );
+    }
+  }
+
+  // 6) Head meta tags as a fallback / cross-check for title, summary, image, published date, canonical URL.
   for (const rule of META_RULES) {
     const el = doc.querySelector(rule.selector);
     if (!el) continue;
@@ -1087,15 +1791,14 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
         name: rule.name,
         kind: rule.kind,
         selector: rule.selector,
-        attribute: rule.attribute
+        attribute: rule.attribute,
+        source: 'meta'
       },
       value
     );
   }
 
-  // 5) Reuse the list-page field discovery inside the content container. This
-  // keeps detail mode aligned with list mode while filtering page chrome and
-  // the article body (which already has its own column).
+  // 7) Reuse list-page field discovery inside the content container with DNA & label anchoring.
   if (root && root !== doc.body && root !== doc.documentElement) {
     let discovered: FieldDef[] = [];
     try {
@@ -1112,11 +1815,12 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
       } catch {
         el = null;
       }
-      if (!el || isHiddenElement(el) || isInsideNoise(el)) continue;
-      if (field.kind === 'link' || field.kind === 'attribute') continue;
-      // List items are repeated collections (tags, related links), not a
-      // single detail value, and their selectors are inherently positional.
-      if (el.closest('ul, ol')) continue;
+      if (!el || isHiddenElement(el) || isInsideNoise(el, root)) continue;
+      if (field.kind === 'attribute') continue;
+      if (field.kind === 'link') {
+        const href = el.getAttribute('href') || '';
+        if (!href || href.startsWith('#') || SOCIAL_HOST_RE.test(href)) continue;
+      }
       if (
         bodyContainer &&
         (el === bodyContainer || bodyContainer.contains(el) || el.contains(bodyContainer))
@@ -1132,15 +1836,17 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
       if (!value || isJunkText(value) || value.length > 500) continue;
       if (/<script|googletag|adsbygoogle|function\s*\(/i.test(value)) continue;
 
-      const name = inferDetailName(el, field.name);
+      const labelAnchor = findNearbyLabelText(el);
+      const name = labelAnchor ? semanticName(labelAnchor) : inferDetailName(el, field.name);
       if (!name || GENERIC_NAME_RE.test(name)) continue;
       const selectors = selectorCandidates(el, doc);
       if (selectors.length === 0) continue;
-      // If the only usable selector is a deep positional path, it will break
-      // on the next article. JSON-LD/meta/semantic fields already cover the
-      // important metadata, so skip brittle discoveries.
-      const primary = selectors[0];
-      if (!selectors.some((selector) => selector.length < 120 && !selector.includes(':nth-of-type'))) continue;
+
+      const hasStableSelector = selectors.some(
+        (selector) => selector.length < 120 && !selector.includes(':nth-of-type')
+      );
+      if (!hasStableSelector && !labelAnchor) continue;
+
       builder.push(
         {
           id: '',
@@ -1148,18 +1854,21 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
           kind: field.kind,
           selector: selectors[0],
           fallbacks: selectors.slice(1, 6),
-          attribute: field.attribute
+          attribute: field.attribute,
+          source: labelAnchor ? 'label-value' : 'selector',
+          labelAnchor,
+          dna: captureElementDna(el, root, labelAnchor)
         },
         value
       );
     }
   }
 
-  // 6) Last-resort title.
+  // 8) Last-resort title.
   if (!builder.out.some((field) => semanticName(field.name).toLowerCase() === 'title')) {
     const title = normalizeText(doc.title);
     if (title) {
-      builder.push({ id: '', name: 'Title', kind: 'text', selector: 'title' }, title);
+      builder.push({ id: '', name: 'Title', kind: 'text', selector: 'title', source: 'meta' }, title);
     }
   }
 
@@ -1172,14 +1881,100 @@ export function suggestDetailFields(doc: Document = document, maxFields = 24): F
 }
 
 const FIELD_ORDER = [
-  'title', 'article body', 'summary', 'author', 'published', 'updated',
-  'category', 'image', 'url'
+  'title', 'name', 'article body', 'summary', 'price', 'currency', 'availability',
+  'phone', 'email', 'address', 'city', 'region', 'postal code', 'website', 'opening hours',
+  'author', 'published', 'updated', 'category', 'brand', 'sku', 'rating', 'rating count',
+  'image', 'url'
 ];
 
 function fieldPriority(field: FieldDef): number {
   const name = semanticName(field.name).toLowerCase();
   const idx = FIELD_ORDER.indexOf(name);
   return idx === -1 ? FIELD_ORDER.length : idx;
+}
+
+/* ------------------------------------------------------------------ */
+/* Interactive Detail Field Builder (Visual Point-and-Click Picker)    */
+/* ------------------------------------------------------------------ */
+
+function normalizePickedDetailElement(el: Element): Element {
+  const tag = el.tagName.toLowerCase();
+  if ((tag === 'svg' || tag === 'path' || tag === 'i') && el.parentElement) {
+    return el.parentElement;
+  }
+  // If user clicked a <strong> inside a "Label: Value" <li>/<p>, select the parent block
+  // if the parent has text beyond the strong element.
+  if ((tag === 'strong' || tag === 'b') && el.parentElement) {
+    const parent = el.parentElement;
+    const pTag = parent.tagName.toLowerCase();
+    if (['li', 'p', 'dd', 'td'].includes(pTag)) {
+      const ownLen = normalizeText(el.textContent).length;
+      const parentLen = normalizeText(parent.textContent).length;
+      if (parentLen > ownLen + 2) return parent;
+    }
+  }
+  return el;
+}
+
+/**
+ * Build a resilient detail `FieldDef` from an element clicked by the user on a
+ * detail page, capturing label anchor, CSS selector candidates, Element DNA,
+ * and a live preview value.
+ */
+export function buildDetailFieldFromElement(
+  el: Element,
+  doc: Document = el.ownerDocument || document
+): { field: FieldDef; sampleValue: string } {
+  const target = normalizePickedDetailElement(el);
+  const root = findContentRoot(doc) ?? doc.body ?? doc.documentElement;
+  const tag = target.tagName.toLowerCase();
+
+  // Detect label anchor (paired <dt>/<th>/sibling label OR inline "Label: Value").
+  let labelAnchor = findNearbyLabelText(target);
+  if (!labelAnchor) {
+    const inline = parseInlineLabelValue(target.textContent || '');
+    if (inline) labelAnchor = inline.label;
+  }
+
+  let kind: FieldDef['kind'] = 'text';
+  if (tag === 'img' || (tag === 'picture' && target.querySelector('img'))) {
+    kind = 'image';
+  } else if (tag === 'a') {
+    const href = (target.getAttribute('href') || '').trim();
+    const text = normalizeText(target.textContent).toLowerCase();
+    if (
+      /^https?:\/\//i.test(href) &&
+      (/^(?:website|visit|official|homepage|open|view|link|site|map|directions)/.test(text) || text.length < 4)
+    ) {
+      kind = 'link';
+    }
+  }
+
+  const rawValue = valueFromElement(target, kind);
+  const sampleValue = kind === 'text' ? stripLeadingLabel(rawValue, labelAnchor) : rawValue;
+
+  const inferredName =
+    (labelAnchor ? semanticName(labelAnchor) : '') ||
+    inferDetailName(target, '') ||
+    (kind === 'image' ? 'Image' : kind === 'link' ? 'Link' : 'Detail Field');
+
+  const selectors = selectorCandidates(target, doc);
+  const primarySelector = selectors[0] || structuralSelector(target, doc) || tag;
+  const dna = captureElementDna(target, root, labelAnchor);
+
+  const field: FieldDef = {
+    id: `detail_${slugify(inferredName, 'field')}`,
+    name: inferredName,
+    kind,
+    selector: primarySelector,
+    fallbacks: selectors.slice(1, 6),
+    source: labelAnchor ? 'label-value' : 'selector',
+    labelAnchor,
+    dna,
+    sampleValue: sampleValue.slice(0, 140)
+  };
+
+  return { field, sampleValue };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1192,16 +1987,54 @@ function resolveElement(
   field: FieldDef,
   selectors: string[]
 ): Element | null {
-  const scopes: ParentNode[] = [];
-  if (root) scopes.push(root);
-  // Only fall back to the full document when there is no scoped content root.
-  // A scoped root means we detected an article/content container; searching the
-  // whole document would leak unrelated nav/sidebar/footer values.
-  if (!root || root === doc.body || root === doc.documentElement) scopes.push(doc);
+  const hasScopedRoot = Boolean(root && root !== doc.body && root !== doc.documentElement);
 
   for (const selector of selectors) {
     const candidates: Element[] = [];
-    for (const scope of scopes) {
+
+    // 1) Head elements (<meta>, <link>, <title>) ALWAYS live in <head>, never inside root.
+    if (isHeadSelector(selector)) {
+      try {
+        const el = doc.querySelector(selector);
+        if (el) {
+          const value = valueFromElement(el, field.kind, field.attribute);
+          if (value && !isJunkText(value)) return el;
+        }
+      } catch {
+        // ignore invalid selector
+      }
+      continue;
+    }
+
+    // 2) Document-anchored selectors (e.g. `article h1.title`, `main .price`, `#main > h1`):
+    // querying `articleEl.querySelector('article h1')` always fails; query `doc`
+    // and verify containment inside `root` (and also try the stripped relative selector).
+    if (isDocumentAnchoredSelector(selector)) {
+      try {
+        const matched = Array.from(doc.querySelectorAll(selector)).slice(0, 4);
+        for (const el of matched) {
+          if (!hasScopedRoot || !root || root.contains(el) || el === root) {
+            candidates.push(el);
+          }
+        }
+      } catch {
+        // ignore invalid selector
+      }
+      if (hasScopedRoot && root) {
+        const relative = stripLeadingRootScope(selector);
+        if (relative && relative !== selector) {
+          try {
+            const relEl = root.querySelector(relative);
+            if (relEl && !candidates.includes(relEl)) candidates.push(relEl);
+          } catch {
+            // ignore invalid selector
+          }
+        }
+      }
+    } else {
+      // 3) Regular unscoped selector (e.g. `.reporter`, `h1.headline`):
+      // stay strictly inside scoped `root` to prevent leaking unrelated page chrome.
+      const scope: ParentNode = hasScopedRoot && root ? root : doc;
       try {
         const el = scope.querySelector(selector);
         if (el) candidates.push(el);
@@ -1209,6 +2042,7 @@ function resolveElement(
         // ignore invalid selector
       }
     }
+
     for (const el of candidates) {
       if (isHiddenElement(el) || isNoiseElement(el)) continue;
       if (isInsideNoise(el, root ?? doc.body)) continue;
@@ -1217,6 +2051,26 @@ function resolveElement(
     }
   }
   return null;
+}
+
+function finalizeExtractedValue(el: Element, field: FieldDef): string {
+  let value = valueFromElement(el, field.kind, field.attribute);
+  if (field.kind === 'text' && field.labelAnchor) {
+    value = stripLeadingLabel(value, field.labelAnchor);
+  }
+  if (value && field.kind === 'text' && normalizeText(value).length > 600) {
+    value = extractReadableText(el);
+  }
+  return value;
+}
+
+function hasConflictingLabel(el: Element, field: FieldDef): boolean {
+  if (!field.labelAnchor) return false;
+  const expected = normalizeLabelCompare(field.labelAnchor);
+  if (!expected) return false;
+  const found = findNearbyLabelText(el);
+  if (!found) return false;
+  return normalizeLabelCompare(found) !== expected;
 }
 
 export function extractDetailRecord(doc: Document, fields: FieldDef[]): ScrapedRow {
@@ -1232,11 +2086,13 @@ export function extractDetailRecord(doc: Document, fields: FieldDef[]): ScrapedR
       ? field.selector.slice('jsonld:'.length)
       : (field.path || '');
 
+    // 1) Article body special source
     if (field.source === 'article-body' || field.selector === '@article-body') {
       row[field.id] = extractArticleBody(doc, root, bodyContainer, main);
       continue;
     }
 
+    // 2) JSON-LD source (with automatic fallback to label-anchor, CSS selectors, and DNA)
     if (isJsonLd && path) {
       const paths = [field.selector, ...(field.fallbacks || [])]
         .filter((selector) => selector.startsWith('jsonld:'))
@@ -1249,35 +2105,98 @@ export function extractDetailRecord(doc: Document, fields: FieldDef[]): ScrapedR
         row[field.id] = value;
         continue;
       }
-      // Structured data can be missing on some templates; fall back to DOM.
+      if (field.labelAnchor) {
+        const anchored = resolveByLabelAnchor(doc, root, field.labelAnchor, field.kind, field.attribute);
+        if (anchored) {
+          row[field.id] = anchored.value;
+          continue;
+        }
+      }
       const el = resolveElement(doc, root, field, selectorList(field));
-      row[field.id] = el ? valueFromElement(el, field.kind, field.attribute) : '';
+      if (el && !hasConflictingLabel(el, field)) {
+        row[field.id] = finalizeExtractedValue(el, field);
+        continue;
+      }
+      if (field.dna) {
+        const healed = resolveElementByDna(field.dna, root ?? doc, {
+          kind: 'detail-field',
+          minConfidence: 0.42
+        });
+        if (
+          healed?.element &&
+          !isHiddenElement(healed.element) &&
+          !isInsideNoise(healed.element, root ?? doc.body) &&
+          !hasConflictingLabel(healed.element, field)
+        ) {
+          row[field.id] = finalizeExtractedValue(healed.element, field);
+          continue;
+        }
+      }
+      row[field.id] = '';
       continue;
     }
 
+    // 3) Document <title>
     if (field.selector === 'title') {
       row[field.id] = normalizeText(doc.title);
       continue;
     }
 
+    // 4) Label-anchored fields: always resolve by label anchor first (immune to
+    // row reordering, missing optional fields, and CSS class churn). Manual CSS
+    // selector edits clear `labelAnchor` and switch `source` to `'selector'`.
+    if (field.labelAnchor && field.source === 'label-value') {
+      const anchored = resolveByLabelAnchor(doc, root, field.labelAnchor, field.kind, field.attribute);
+      if (anchored) {
+        row[field.id] = anchored.value;
+        continue;
+      }
+    }
+
+    // 5) CSS selector + fallbacks (handles head meta/link, document-anchored, and scoped selectors)
     const selectors = selectorList(field);
     const el = resolveElement(doc, root, field, selectors);
-    if (!el) {
-      row[field.id] = '';
+    if (el && !hasConflictingLabel(el, field)) {
+      row[field.id] = finalizeExtractedValue(el, field);
       continue;
     }
 
-    let value = valueFromElement(el, field.kind, field.attribute);
-    if (value && field.kind === 'text' && normalizeText(value).length > 600) {
-      value = extractReadableText(el);
+    // 6) Label-anchor fallback if selector missed
+    if (field.labelAnchor) {
+      const anchored = resolveByLabelAnchor(doc, root, field.labelAnchor, field.kind, field.attribute);
+      if (anchored) {
+        row[field.id] = anchored.value;
+        continue;
+      }
     }
-    row[field.id] = value;
+
+    // 7) Adaptive Detail DNA self-healing fallback
+    if (field.dna) {
+      const healed = resolveElementByDna(field.dna, root ?? doc, {
+        kind: 'detail-field',
+        minConfidence: 0.42
+      });
+      if (
+        healed?.element &&
+        !isHiddenElement(healed.element) &&
+        !isInsideNoise(healed.element, root ?? doc.body) &&
+        !hasConflictingLabel(healed.element, field)
+      ) {
+        const value = finalizeExtractedValue(healed.element, field);
+        if (value && !isJunkText(value)) {
+          row[field.id] = value;
+          continue;
+        }
+      }
+    }
+
+    row[field.id] = '';
   }
   return row;
 }
 
 /* ------------------------------------------------------------------ */
-/* Sampling merge                                                      */
+/* Sampling merge (40% consensus threshold)                            */
 /* ------------------------------------------------------------------ */
 
 interface MergeGroup {
@@ -1288,12 +2207,17 @@ interface MergeGroup {
 }
 
 export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): FieldDef[] {
+  if (samples.length === 0) return [];
   const groups = new Map<string, MergeGroup>();
   let order = 0;
 
   for (const sample of samples) {
+    const seenInSample = new Set<string>();
     for (const field of sample) {
       const key = fieldKey(field);
+      if (seenInSample.has(key)) continue;
+      seenInSample.add(key);
+
       const existing = groups.get(key);
       if (existing) {
         existing.count += 1;
@@ -1302,15 +2226,19 @@ export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): 
       } else {
         const names = new Map<string, number>();
         names.set(field.name, 1);
-        const copy: FieldDef = { ...field, fallbacks: field.fallbacks ? [...field.fallbacks] : undefined };
+        const copy: FieldDef = {
+          ...field,
+          fallbacks: field.fallbacks ? [...field.fallbacks] : undefined
+        };
         groups.set(key, { field: copy, count: 1, order: order++, names });
       }
     }
   }
 
-  // Only keep columns that produced a value on every sampled page. This is the
-  // difference between "looks plausible" and "never creates an empty cell".
-  const requiredCount = samples.length;
+  // Keep fields found on at least 40% of sampled pages so optional fields
+  // (e.g. Emergency Phone, Fax, Website, Secondary Price) are preserved while
+  // one-off single-page noise is filtered out.
+  const requiredCount = Math.max(1, Math.ceil(samples.length * 0.4));
   const ranked = Array.from(groups.values())
     .filter((group) => group.count >= requiredCount)
     .sort((a, b) => {
@@ -1324,10 +2252,12 @@ export function mergeDetailFieldSamples(samples: FieldDef[][], maxFields = 24): 
   const usedIds = new Set<string>();
   const usedNames = new Set<string>();
   return ranked.map((group, index) => {
-    const bestName = Array.from(group.names.entries())
-      .filter(([name]) => !GENERIC_NAME_RE.test(normalizeText(name)))
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ||
-      group.field.name || `Detail ${index + 1}`;
+    const bestName =
+      Array.from(group.names.entries())
+        .filter(([name]) => !GENERIC_NAME_RE.test(normalizeText(name)))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ||
+      group.field.name ||
+      `Detail ${index + 1}`;
 
     let name = semanticName(bestName);
     const baseName = name;

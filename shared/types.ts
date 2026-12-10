@@ -42,6 +42,8 @@ export interface ElementDna {
   ancestors: AncestorSignature[];
   primarySelector: string;
   fallbackSelector: string;
+  /** Normalized nearby visible label text (e.g. "Phone", "Address") for detail-field DNA healing. */
+  labelAnchor?: string;
 }
 
 export interface ContainerDna {
@@ -53,7 +55,7 @@ export interface ContainerDna {
   primarySelector: string;
 }
 
-export type FieldSource = 'selector' | 'jsonld' | 'article-body';
+export type FieldSource = 'selector' | 'jsonld' | 'article-body' | 'label-value' | 'microdata' | 'meta';
 
 export interface FieldDef {
   id: string;
@@ -68,6 +70,10 @@ export interface FieldDef {
   source?: FieldSource;
   /** Dotted path used when `source` is `jsonld`. */
   path?: string;
+  /** Normalized visible label text used for label-anchored key-value lookup on detail pages. */
+  labelAnchor?: string;
+  /** Latest sample preview value captured during detail sampling or picking (UI hint only). */
+  sampleValue?: string;
 }
 
 export interface ScrapedRow {

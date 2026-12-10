@@ -11,10 +11,11 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_HIGHLIGHT_SELECTOR'; tabId: number; itemSelector: string }
   | { type: 'DASHBOARD_START_PICKER'; tabId: number }
   | { type: 'DASHBOARD_PICK_NEXT'; tabId: number }
+  | { type: 'DASHBOARD_PICK_DETAIL_FIELD'; tabId: number }
   | { type: 'DASHBOARD_PREVIEW_SELECTION'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
   | { type: 'DASHBOARD_EXTRACT_PAGE'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
-  | { type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS'; tabId: number; maxFields?: number }
-  | { type: 'DASHBOARD_EXTRACT_DETAIL_PAGE'; tabId: number; fields: FieldDef[] }
+  | { type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS'; tabId: number; maxFields?: number; waitForStability?: boolean; stabilityTimeoutMs?: number }
+  | { type: 'DASHBOARD_EXTRACT_DETAIL_PAGE'; tabId: number; fields: FieldDef[]; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'DASHBOARD_CLICK_NEXT'; tabId: number; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SCROLL_NEXT'; tabId: number; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_GET_NETWORK_LOG'; tabId: number }
@@ -48,10 +49,11 @@ export type BackgroundToContentMessage =
   | { type: 'CONTENT_HIGHLIGHT_SELECTOR'; itemSelector: string }
   | { type: 'CONTENT_START_PICKER'; promptText?: string }
   | { type: 'CONTENT_PICK_NEXT'; promptText?: string }
+  | { type: 'CONTENT_PICK_DETAIL_FIELD'; promptText?: string }
   | { type: 'CONTENT_PREVIEW_SELECTION'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
   | { type: 'CONTENT_EXTRACT_PAGE'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
-  | { type: 'CONTENT_SUGGEST_DETAIL_FIELDS'; maxFields?: number }
-  | { type: 'CONTENT_EXTRACT_DETAIL_PAGE'; fields: FieldDef[] }
+  | { type: 'CONTENT_SUGGEST_DETAIL_FIELDS'; maxFields?: number; waitForStability?: boolean; stabilityTimeoutMs?: number }
+  | { type: 'CONTENT_EXTRACT_DETAIL_PAGE'; fields: FieldDef[]; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'CONTENT_PAGE_SNAPSHOT'; itemSelector: string; itemDna?: ContainerDna }
   | { type: 'CONTENT_CLICK_NEXT'; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'CONTENT_SCROLL_NEXT'; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
@@ -65,8 +67,17 @@ export type ContentToBackgroundResponse = {
 };
 
 export type ContentPickerResultMessage =
-  | { type: 'CONTENT_PICKER_RESULT'; ok: true; mode?: 'item' | 'next'; preview?: SelectionPreview; nextSelector?: string; nextDna?: ElementDna }
-  | { type: 'CONTENT_PICKER_RESULT'; ok: false; mode?: 'item' | 'next'; error: string };
+  | {
+      type: 'CONTENT_PICKER_RESULT';
+      ok: true;
+      mode?: 'item' | 'next' | 'detail';
+      preview?: SelectionPreview;
+      nextSelector?: string;
+      nextDna?: ElementDna;
+      detailField?: FieldDef;
+      sampleValue?: string;
+    }
+  | { type: 'CONTENT_PICKER_RESULT'; ok: false; mode?: 'item' | 'next' | 'detail'; error: string };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -81,6 +92,7 @@ export type DashboardAutoInspectResponse = Result<{
 export type DashboardHighlightResponse = Result<{ count: number }>;
 export type DashboardStartPickerResponse = Result<{ preview: SelectionPreview }>;
 export type DashboardPickNextResponse = Result<{ nextSelector: string; nextDna?: ElementDna }>;
+export type DashboardPickDetailFieldResponse = Result<{ field: FieldDef; sampleValue: string }>;
 export type DashboardPreviewSelectionResponse = Result<{ preview: SelectionPreview }>;
 export type DashboardExtractPageResponse = Result<{ extraction: PageExtraction; blocked?: string }>;
 export type DashboardSuggestDetailFieldsResponse = Result<{ fields: FieldDef[]; pageUrl: string; pageTitle: string; blocked?: string }>;
@@ -105,5 +117,9 @@ export function isPickerResultMessage(value: unknown): value is ContentPickerRes
   const v = value as Record<string, unknown>;
   if (v.type !== 'CONTENT_PICKER_RESULT' || typeof v.ok !== 'boolean') return false;
   if (v.ok === false) return typeof v.error === 'string';
-  return (!!v.preview && typeof v.preview === 'object') || typeof v.nextSelector === 'string';
+  return (
+    (!!v.preview && typeof v.preview === 'object') ||
+    typeof v.nextSelector === 'string' ||
+    (!!v.detailField && typeof v.detailField === 'object')
+  );
 }

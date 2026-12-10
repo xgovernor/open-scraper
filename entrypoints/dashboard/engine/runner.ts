@@ -739,7 +739,9 @@ export async function runDetailPhase(
         const res = (await browser.runtime.sendMessage({
           type: 'DASHBOARD_EXTRACT_DETAIL_PAGE',
           tabId,
-          fields: session.config.detail.fields
+          fields: session.config.detail.fields,
+          waitForStability: true,
+          stabilityTimeoutMs: Math.min(4000, session.config.config.timeoutMs)
         })) as any;
         await ctx.logger.logScrapeEvent(
           session.id,
@@ -906,7 +908,9 @@ export async function runDetailSampling(ctx: DetailSamplingContext): Promise<voi
       const suggested = (await browser.runtime.sendMessage({
         type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS',
         tabId: tab.id,
-        maxFields: 24
+        maxFields: 24,
+        waitForStability: true,
+        stabilityTimeoutMs: Math.min(4000, settings.timeoutMs)
       })) as any;
       if (!suggested?.ok) throw new Error(suggested?.error || runner.translate()('messages.suggestDetailFieldsFailed'));
       if (runner.getExtensionSettings().stopOnBlock && suggested.value?.blocked) {
@@ -918,10 +922,16 @@ export async function runDetailSampling(ctx: DetailSamplingContext): Promise<voi
         const extractedRes = (await browser.runtime.sendMessage({
           type: 'DASHBOARD_EXTRACT_DETAIL_PAGE',
           tabId: tab.id,
-          fields: suggestedFields
+          fields: suggestedFields,
+          waitForStability: false
         })) as any;
         const row = extractedRes?.ok ? ((extractedRes.value?.extraction?.row || {}) as Record<string, string>) : {};
-        const nonEmpty = suggestedFields.filter((f) => String(row[f.id] ?? '').trim().length > 0);
+        const nonEmpty: FieldDef[] = suggestedFields
+          .map((f): FieldDef | null => {
+            const val = String(row[f.id] ?? '').trim();
+            return val ? { ...f, sampleValue: f.sampleValue || val.slice(0, 140) } : null;
+          })
+          .filter((f): f is FieldDef => f !== null);
         if (nonEmpty.length > 0) samples.push(nonEmpty);
       }
 

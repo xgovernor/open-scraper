@@ -100,6 +100,8 @@ export const App: React.FC = () => {
         onRemoveField={engine.removeField}
         onSaveDraft={() => void engine.saveDraft()}
         onSampleDetails={() => void engine.sampleDetailFields()}
+        onPickDetailField={(fieldId) => void engine.pickDetailField(fieldId)}
+        isSamplingDetails={engine.isSamplingDetails}
         onUpdateDetailField={engine.updateDetailField}
         onRemoveDetailField={engine.removeDetailField}
         onAddDetailField={engine.addDetailField}

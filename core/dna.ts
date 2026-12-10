@@ -8,7 +8,7 @@ export interface DnaResolution {
 }
 
 export interface DnaResolveOptions {
-  kind?: 'next' | 'field' | 'generic';
+  kind?: 'next' | 'field' | 'detail-field' | 'generic';
   minConfidence?: number;
   currentPageUrl?: string;
 }
@@ -246,7 +246,93 @@ export function findShortestUniqueSelector(el: Element, root: ParentNode = docum
   return buildAnchoredCssPath(el, root);
 }
 
-export function captureElementDna(el: Element, root: ParentNode = document): ElementDna {
+function cleanLabelCandidate(raw: string | null | undefined): string | undefined {
+  const text = normalizeText(raw).replace(/[:：\-–—]+$/, '').trim();
+  if (!text || text.length < 2 || text.length > 60) return undefined;
+  if (/^https?:\/\//i.test(text)) return undefined;
+  return text;
+}
+
+/**
+ * Finds the visible label paired with a detail value element (e.g. `<dt>` for `<dd>`,
+ * `<th>`/first `<td>` for a table value cell, previous sibling label, or heading/label child).
+ */
+export function findNearbyLabelText(el: Element): string | undefined {
+  const tag = el.tagName.toLowerCase();
+
+  // 1. Definition list: <dt>Label</dt><dd>Value</dd>
+  if (tag === 'dd') {
+    let prev = el.previousElementSibling;
+    while (prev) {
+      if (prev.tagName.toLowerCase() === 'dt') return cleanLabelCandidate(prev.textContent);
+      if (prev.tagName.toLowerCase() === 'dd') break;
+      prev = prev.previousElementSibling;
+    }
+  }
+
+  // 2. Table row: <tr><th>Label</th><td>Value</td></tr> or 2-cell <td>Label</td><td>Value</td>
+  const td = tag === 'td' ? el : el.closest('td');
+  if (td) {
+    const tr = td.parentElement;
+    if (tr && tr.tagName.toLowerCase() === 'tr') {
+      const cells = Array.from(tr.children).filter(
+        (c) => c.tagName.toLowerCase() === 'th' || c.tagName.toLowerCase() === 'td'
+      );
+      const idx = cells.indexOf(td);
+      if (idx === 1 && cells.length === 2) {
+        const label = cleanLabelCandidate(cells[0].textContent);
+        if (label) return label;
+      } else if (idx > 0 && cells[idx - 1].tagName.toLowerCase() === 'th') {
+        const label = cleanLabelCandidate(cells[idx - 1].textContent);
+        if (label) return label;
+      }
+    }
+  }
+
+  // 3. Explicit aria-labelledby or <label for="...">
+  const labelledBy = el.getAttribute('aria-labelledby');
+  if (labelledBy && el.ownerDocument) {
+    const labelEl = el.ownerDocument.getElementById(labelledBy.split(/\s+/)[0]);
+    const label = cleanLabelCandidate(labelEl?.textContent);
+    if (label) return label;
+  }
+  if (el.id && el.ownerDocument) {
+    try {
+      const forLabel = el.ownerDocument.querySelector(`label[for="${escapeAttrValue(el.id)}"]`);
+      const label = cleanLabelCandidate(forLabel?.textContent);
+      if (label) return label;
+    } catch {
+      // ignore invalid selector
+    }
+  }
+
+  // 4. Direct previous sibling acting as a label inside a 2-child wrapper or label-value row
+  const prev = el.previousElementSibling;
+  if (prev) {
+    const prevTag = prev.tagName.toLowerCase();
+    const prevText = normalizeText(prev.textContent);
+    const parentChildren = el.parentElement ? Array.from(el.parentElement.children) : [];
+    const looksLikeLabelTag =
+      prevTag === 'label' ||
+      prevTag === 'dt' ||
+      prevTag === 'th' ||
+      prevTag === 'strong' ||
+      prevTag === 'b' ||
+      /^h[2-6]$/.test(prevTag) ||
+      /[:：]\s*$/.test(prevText) ||
+      /(?:^|[\s_-])(label|key|term|title|caption|heading|field-name|spec-name)(?:$|[\s_-])/i.test(
+        `${prev.id || ''} ${typeof prev.className === 'string' ? prev.className : ''}`
+      );
+    if (looksLikeLabelTag || (parentChildren.length === 2 && prevText.length >= 2 && prevText.length <= 40)) {
+      const label = cleanLabelCandidate(prevText);
+      if (label) return label;
+    }
+  }
+
+  return undefined;
+}
+
+export function captureElementDna(el: Element, root: ParentNode = document, labelAnchor?: string): ElementDna {
   const tag = el.tagName.toLowerCase();
   const text = normalizeText(el.textContent).slice(0, 80) || undefined;
   const { nthFromStart, nthFromEnd } = getSiblingPosition(el);
@@ -281,6 +367,8 @@ export function captureElementDna(el: Element, root: ParentNode = document): Ele
   if (text) dna.text = text;
   const hrefPattern = normalizeHrefPattern(rawHref);
   if (hrefPattern) dna.hrefPattern = hrefPattern;
+  const resolvedLabel = cleanLabelCandidate(labelAnchor) ?? findNearbyLabelText(el);
+  if (resolvedLabel) dna.labelAnchor = resolvedLabel;
 
   return dna;
 }
@@ -358,12 +446,15 @@ export function scoreCandidateAgainstDna(
     }
   }
 
+  const isDetailField = options.kind === 'detail-field';
+
   let earned = 0;
   let possible = 0;
 
   // Tag / interactive compatibility
-  possible += 0.12;
-  if (candTag === dna.tag) earned += 0.12;
+  const tagWeight = isDetailField ? 0.14 : 0.12;
+  possible += tagWeight;
+  if (candTag === dna.tag) earned += tagWeight;
   else if (options.kind === 'next' && ['a', 'button'].includes(candTag) && ['a', 'button'].includes(dna.tag)) {
     earned += 0.06;
   }
@@ -391,16 +482,33 @@ export function scoreCandidateAgainstDna(
 
   const dnaDataKeys = Object.keys(dna.dataAttrs);
   if (dnaDataKeys.length > 0) {
-    possible += 0.2;
+    const dataWeight = isDetailField ? 0.22 : 0.2;
+    possible += dataWeight;
     const candData = extractStableDataAttrs(candidate);
     let matches = 0;
     for (const k of dnaDataKeys) {
       if (candData[k] === dna.dataAttrs[k]) matches++;
     }
-    earned += 0.2 * (matches / dnaDataKeys.length);
+    earned += dataWeight * (matches / dnaDataKeys.length);
   }
 
-  if (dna.text) {
+  // Detail values change on every detail page (different phone, address, price, title),
+  // so detail-field mode scores nearby label anchors instead of raw text value equality.
+  if (isDetailField) {
+    if (dna.labelAnchor) {
+      possible += 0.34;
+      const candLabel = findNearbyLabelText(candidate);
+      if (candLabel) {
+        if (candLabel.toLowerCase() === dna.labelAnchor.toLowerCase()) {
+          earned += 0.34;
+        } else {
+          const sim = jaccard(tokenizeText(candLabel), tokenizeText(dna.labelAnchor));
+          if (sim === 0) return 0.05;
+          earned += 0.28 * sim;
+        }
+      }
+    }
+  } else if (dna.text) {
     possible += 0.3;
     if (candText.toLowerCase() === dna.text.toLowerCase()) {
       earned += 0.3;
@@ -416,13 +524,15 @@ export function scoreCandidateAgainstDna(
   }
 
   if (dna.classes.length > 0) {
-    possible += 0.16;
-    earned += 0.16 * jaccard(filterStableClasses(candidate), dna.classes);
+    const classWeight = isDetailField ? 0.2 : 0.16;
+    possible += classWeight;
+    earned += classWeight * jaccard(filterStableClasses(candidate), dna.classes);
   }
 
   if (dna.ancestors.length > 0) {
-    possible += 0.2;
-    earned += 0.2 * ancestorSimilarity(candidate, dna.ancestors, root);
+    const ancWeight = isDetailField ? 0.28 : 0.2;
+    possible += ancWeight;
+    earned += ancWeight * ancestorSimilarity(candidate, dna.ancestors, root);
   }
 
   // Reverse position bonus (survives Prev insertion on Page 2+)
@@ -466,8 +576,8 @@ export function resolveElementByDna(
   root: ParentNode = document,
   options: DnaResolveOptions = {}
 ): DnaResolution | null {
-  const minConfidence = options.minConfidence ?? 0.45;
-  const verifyThreshold = options.kind === 'next' ? 0.55 : 0.45;
+  const minConfidence = options.minConfidence ?? (options.kind === 'detail-field' ? 0.42 : 0.45);
+  const verifyThreshold = options.kind === 'next' ? 0.55 : options.kind === 'detail-field' ? 0.42 : 0.45;
 
   // 1. Primary selector fast path + DNA sanity verification
   const primaryMatches = querySelectorWithText(root, dna.primarySelector);
@@ -513,6 +623,13 @@ export function resolveElementByDna(
     pool = Array.from(root.querySelectorAll(candidateQuery));
   } catch {
     pool = [];
+  }
+  if (pool.length === 0 && options.kind === 'detail-field' && dna.labelAnchor) {
+    try {
+      pool = Array.from(root.querySelectorAll('dd, td, span, div, p, a, time, li, strong, b'));
+    } catch {
+      pool = [];
+    }
   }
 
   let bestEl: Element | null = null;

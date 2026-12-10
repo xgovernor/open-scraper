@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import {
+  buildDetailFieldFromElement,
   extractArticleBody,
   extractDetailRecord,
   mergeDetailFieldSamples,
@@ -212,4 +213,246 @@ describe('detail extraction', () => {
     const row = extractDetailRecord(doc, fields);
     expect(row.reporter).toBe('');
   });
+
+  it('extracts <meta> and <link rel="canonical"> from <head> even when content root is scoped', () => {
+    const p = 'Detailed article content paragraph long enough to trigger a scoped article content root. ';
+    const doc = new DOMParser().parseFromString(
+      `<!doctype html><html><head>
+        <meta property="og:title" content="OG Headline Value" />
+        <meta name="description" content="OG Summary Description" />
+        <link rel="canonical" href="https://example.test/canonical-story" />
+      </head><body>
+        <article class="post">
+          <h1>Visible Story Heading</h1>
+          <p>${p}${p}</p>
+          <p>${p}${p}</p>
+          <p>${p}${p}</p>
+        </article>
+      </body></html>`,
+      'text/html'
+    );
+
+    // Direct head-tag extraction must work despite scoped <article> root
+    const metaFields: FieldDef[] = [
+      { id: 'og_title', name: 'Title', kind: 'attribute', selector: 'meta[property="og:title"]', attribute: 'content', source: 'meta' },
+      { id: 'meta_desc', name: 'Summary', kind: 'attribute', selector: 'meta[name="description"]', attribute: 'content', source: 'meta' },
+      { id: 'canon_url', name: 'URL', kind: 'link', selector: 'link[rel="canonical"]', attribute: 'href', source: 'meta' }
+    ];
+    const directRow = extractDetailRecord(doc, metaFields);
+    expect(directRow.og_title).toBe('OG Headline Value');
+    expect(directRow.meta_desc).toBe('OG Summary Description');
+    expect(directRow.canon_url).toBe('https://example.test/canonical-story');
+
+    // Auto-suggest must NOT let <meta> clobber the visible DOM <h1> title selector
+    const suggested = suggestDetailFields(doc, 24);
+    const titleField = suggested.find((f) => f.name === 'Title');
+    expect(titleField).toBeDefined();
+    expect(titleField?.selector.startsWith('meta[')).toBe(false);
+    const row = extractDetailRecord(doc, suggested);
+    expect(valueOf(row, suggested, 'Title')).toBe('Visible Story Heading');
+    expect(valueOf(row, suggested, 'Summary')).toBe('OG Summary Description');
+    expect(valueOf(row, suggested, 'URL')).toBe('https://example.test/canonical-story');
+  });
+
+  it('resolves document-anchored selectors like "article h1.headline" inside a scoped content root', () => {
+    const p = 'Long article body paragraph so article becomes the scoped content root cleanly. ';
+    const doc = parse(`
+      <main>
+        <article>
+          <h1 class="headline">Anchored Title</h1>
+          <div class="meta-bar"><span class="byline-author">Jane Doe</span></div>
+          <p>${p}${p}</p>
+          <p>${p}${p}</p>
+        </article>
+      </main>
+    `);
+    const fields: FieldDef[] = [
+      { id: 'f1', name: 'Title', kind: 'text', selector: 'article h1.headline' },
+      { id: 'f2', name: 'Author', kind: 'text', selector: 'main .byline-author' }
+    ];
+    const row = extractDetailRecord(doc, fields);
+    expect(row.f1).toBe('Anchored Title');
+    expect(row.f2).toBe('Jane Doe');
+  });
+
+  it('extracts structured directory / hospital detail pages (<dl>, spec <table>, Label: Value, tel/mailto, Tailwind rows)', () => {
+    const page1 = parse(`
+      <header class="site-header"><a href="/">Directory</a></header>
+      <main class="p-6 max-w-4xl mx-auto">
+        <h1 class="text-2xl font-bold">Dhaka Medical College Hospital</h1>
+        <dl class="grid gap-2">
+          <dt>Division</dt><dd>Dhaka</dd>
+          <dt>Beds</dt><dd>2600</dd>
+        </dl>
+        <table class="specs">
+          <tr><th>Hospital Type</th><td>Government Tertiary</td></tr>
+          <tr><td>Emergency</td><td>24/7 Open</td></tr>
+        </table>
+        <ul class="contact-list">
+          <li><strong>Address:</strong> Secretariat Road, Dhaka 1000</li>
+          <li>Website: <a href="https://dmch.gov.bd">Visit Website</a></li>
+        </ul>
+        <div class="flex justify-between">
+          <span class="text-gray-500">Hotline</span>
+          <span class="font-medium">16263</span>
+        </div>
+        <a href="tel:+880255165088">+880-2-55165088</a>
+        <a href="mailto:info@dmch.gov.bd">info@dmch.gov.bd</a>
+      </main>
+    `);
+
+    const fields = suggestDetailFields(page1, 24);
+    const row1 = extractDetailRecord(page1, fields);
+
+    expect(valueOf(row1, fields, 'Title')).toBe('Dhaka Medical College Hospital');
+    expect(valueOf(row1, fields, 'Division')).toBe('Dhaka');
+    expect(valueOf(row1, fields, 'Beds')).toBe('2600');
+    expect(valueOf(row1, fields, 'Hospital Type')).toBe('Government Tertiary');
+    expect(valueOf(row1, fields, 'Emergency')).toBe('24/7 Open');
+    expect(valueOf(row1, fields, 'Address')).toBe('Secretariat Road, Dhaka 1000');
+    expect(valueOf(row1, fields, 'Hotline')).toBe('16263');
+    expect(valueOf(row1, fields, 'Phone')).toBe('+880-2-55165088');
+    expect(valueOf(row1, fields, 'Email')).toBe('info@dmch.gov.bd');
+
+    // Page 2 has REORDERED rows, missing optional row (Emergency), and different wrapper classes!
+    const page2 = parse(`
+      <main class="p-4 container-alt">
+        <h1 class="text-3xl font-semibold">Chittagong Medical College Hospital</h1>
+        <dl>
+          <dt>Beds</dt><dd>1313</dd>
+          <dt>Division</dt><dd>Chattogram</dd>
+        </dl>
+        <table>
+          <tr><th>Hospital Type</th><td>Government Medical College</td></tr>
+        </table>
+        <div class="card-row"><span>Hotline</span><strong>16264</strong></div>
+        <p><strong>Address:</strong> K.B. Fazlul Kader Road, Chattogram</p>
+        <a href="tel:+88031619400">+880-31-619400</a>
+      </main>
+    `);
+
+    const row2 = extractDetailRecord(page2, fields);
+    expect(valueOf(row2, fields, 'Title')).toBe('Chittagong Medical College Hospital');
+    expect(valueOf(row2, fields, 'Division')).toBe('Chattogram');
+    expect(valueOf(row2, fields, 'Beds')).toBe('1313');
+    expect(valueOf(row2, fields, 'Hospital Type')).toBe('Government Medical College');
+    expect(valueOf(row2, fields, 'Address')).toBe('K.B. Fazlul Kader Road, Chattogram');
+    expect(valueOf(row2, fields, 'Hotline')).toBe('16264');
+    expect(valueOf(row2, fields, 'Phone')).toBe('+880-31-619400');
+    expect(valueOf(row2, fields, 'Emergency')).toBe('');
+  });
+
+  it('extracts e-commerce Microdata and JSON-LD product details accurately', () => {
+    const doc = parse(`
+      <main itemscope itemtype="https://schema.org/Product">
+        <h1 itemprop="name">Noise Cancelling Headphones</h1>
+        <span itemprop="brand">SoundLab</span>
+        <span itemprop="sku">SL-900-BLK</span>
+        <span itemprop="price" content="249.99">$249.99</span>
+        <div class="specs">
+          <div class="spec-row"><span class="k">Battery Life</span><span class="v">40 hours</span></div>
+        </div>
+      </main>
+    `);
+    const fields = suggestDetailFields(doc, 24);
+    const row = extractDetailRecord(doc, fields);
+
+    expect(valueOf(row, fields, 'Name') || valueOf(row, fields, 'Title')).toBe('Noise Cancelling Headphones');
+    expect(valueOf(row, fields, 'Brand')).toBe('SoundLab');
+    expect(valueOf(row, fields, 'SKU')).toBe('SL-900-BLK');
+    expect(valueOf(row, fields, 'Price')).toBe('$249.99');
+    expect(valueOf(row, fields, 'Battery Life')).toBe('40 hours');
+  });
+
+  it('self-heals shifted detail elements via Detail Element DNA when CSS selectors break', () => {
+    const doc1 = parse(`
+      <main>
+        <section class="profile-card">
+          <div class="badge-wrap" data-role="license-box">
+            <span class="old-cls-a1b2">REG-2026-001</span>
+          </div>
+        </section>
+      </main>
+    `);
+    const target1 = doc1.querySelector('.old-cls-a1b2')!;
+    const { field } = buildDetailFieldFromElement(target1, doc1);
+    // Simulate a brittle selector that misses on Page 2
+    const brittleField: FieldDef = {
+      ...field,
+      selector: '.nonexistent-selector-page2',
+      fallbacks: [],
+      labelAnchor: undefined
+    };
+
+    // Page 2 changes class name and text completely, keeping structural context & data attribute
+    const doc2 = parse(`
+      <main>
+        <section class="profile-card">
+          <div class="badge-wrap" data-role="license-box">
+            <span class="new-cls-z9y8">REG-2026-999</span>
+          </div>
+        </section>
+      </main>
+    `);
+    const row2 = extractDetailRecord(doc2, [brittleField]);
+    expect(row2[brittleField.id]).toBe('REG-2026-999');
+  });
+
+  it('retains optional detail fields present on at least 40% of sampled pages and drops one-off noise', () => {
+    const mk = (id: string, name: string): FieldDef => ({
+      id,
+      name,
+      kind: 'text',
+      selector: `.${id}`,
+      sampleValue: `Sample ${name}`
+    });
+    const samples: FieldDef[][] = [
+      [mk('title', 'Title'), mk('phone', 'Phone'), mk('fax', 'Fax'), mk('promo', 'Promo Banner')],
+      [mk('title', 'Title'), mk('phone', 'Phone'), mk('fax', 'Fax')],
+      [mk('title', 'Title'), mk('phone', 'Phone')],
+      [mk('title', 'Title'), mk('phone', 'Phone')],
+      [mk('title', 'Title'), mk('phone', 'Phone')]
+    ];
+    // 5 pages -> 40% = 2 pages required
+    const merged = mergeDetailFieldSamples(samples, 24);
+    const names = merged.map((f) => f.name);
+    expect(names).toContain('Title'); // 5/5 (100%)
+    expect(names).toContain('Phone'); // 5/5 (100%)
+    expect(names).toContain('Fax'); // 2/5 (40%) -> KEPT!
+    expect(names).not.toContain('Promo Banner'); // 1/5 (20%) -> DROPPED!
+  });
+
+  it('builds a resilient label-anchored FieldDef with DNA and sampleValue from a visually picked element', () => {
+    const doc = parse(`
+      <main>
+        <h1>Apollo Hospital</h1>
+        <dl>
+          <dt>Emergency Phone:</dt>
+          <dd class="css-x8k2">+880-1713-000111</dd>
+        </dl>
+      </main>
+    `);
+    const dd = doc.querySelector('dd')!;
+    const { field, sampleValue } = buildDetailFieldFromElement(dd, doc);
+
+    expect(field.name).toBe('Emergency Phone');
+    expect(field.labelAnchor).toBe('Emergency Phone');
+    expect(field.source).toBe('label-value');
+    expect(field.dna?.labelAnchor).toBe('Emergency Phone');
+    expect(sampleValue).toBe('+880-1713-000111');
+
+    // Verify the picked field extracts cleanly from another page with different class and row order
+    const doc2 = parse(`
+      <main>
+        <h1>Square Hospital</h1>
+        <dl>
+          <dt>City:</dt><dd>Dhaka</dd>
+          <dt>Emergency Phone</dt><dd class="css-m3p9">+880-1713-999222</dd>
+        </dl>
+      </main>
+    `);
+    const row = extractDetailRecord(doc2, [field]);
+    expect(row[field.id]).toBe('+880-1713-999222');
+  });
 });
+

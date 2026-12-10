@@ -92,10 +92,21 @@
       "samplePages": "নমুনা পৃষ্ঠা",
       "detailColumnsSummary": "বিস্তারিত পৃষ্ঠার কলাম ({{count}})",
       "generateDetailColumns": "বিস্তারিত কলাম তৈরি করুন (নমুনা)",
+      "pickDetailField": "পৃষ্ঠা থেকে ফিল্ড বাছাই",
+      "repickDetailField": "আবার বাছাই",
       "addDetailColumn": "বিস্তারিত কলাম যোগ করুন",
       "clearDetailColumns": "বিস্তারিত কলাম মুছুন",
-      "noDetailColumns": "এখনও কোনো বিস্তারিত কলাম নেই। “বিস্তারিত কলাম তৈরি করুন (নমুনা)” ক্লিক করুন।",
+      "noDetailColumns": "এখনও কোনো বিস্তারিত কলাম নেই। “বিস্তারিত কলাম তৈরি করুন (নমুনা)” বা “পৃষ্ঠা থেকে ফিল্ড বাছাই” ক্লিক করুন।",
       "detailSampleHint": "প্রথম {{count}}টি প্রিভিউ লিঙ্কের নমুনা নেওয়া হয়, তারপর তালিকা পৃষ্ঠায় ফিরে আসে।",
+      "detailSources": {
+        "jsonld": "JSON-LD",
+        "articleBody": "মূল লেখা",
+        "microdata": "Microdata",
+        "labelValue": "লেবেল",
+        "meta": "মেটা",
+        "dna": "DNA",
+        "selector": "CSS"
+      },
       "remove": "সরান"
     },
     "reopenAndResume": "আবার খুলে চালু করুন",
@@ -213,6 +224,7 @@
   "picker": {
     "promptItem": "OpenScrape: একটি আইটেমের ওপর হোভার করে ক্লিক করুন (বাতিল করতে Esc)।",
     "promptNext": "OpenScrape: পৃষ্ঠার \"Next\" বোতাম বা লিংকে ক্লিক করুন (বাতিল করতে Esc)।",
+    "promptDetail": "OpenScrape: কলাম হিসেবে যোগ করতে এই বিস্তারিত পৃষ্ঠার যেকোনো মানে ক্লিক করুন (বাতিল করতে Esc)।",
     "cancelled": "নির্বাচন বাতিল করা হয়েছে।"
   },
   "messages": {
@@ -298,6 +310,10 @@
     "suggestDetailFieldsFailed": "বিস্তারিত ফিল্ড শনাক্ত করা যায়নি",
     "noDetailFieldsDetected": "নমুনা পৃষ্ঠাগুলো থেকে কোনো বিস্তারিত ফিল্ড শনাক্ত হয়নি।",
     "detailColumnsReady": "বিস্তারিত কলাম প্রস্তুত ({{count}})। উন্নত বিকল্পে যাচাই করে শুরু করুন।",
+    "openingSampleDetailPage": "ফিল্ড বাছাই করার জন্য একটি নমুনা বিস্তারিত পৃষ্ঠা খোলা হচ্ছে...",
+    "pickingDetailField": "কলাম হিসেবে যোগ করতে বিস্তারিত পৃষ্ঠার যেকোনো মানে ক্লিক করুন (বাতিল করতে Esc)।",
+    "detailFieldPicked": "বিস্তারিত কলাম \"{{name}}\" যোগ হয়েছে ({{value}})।",
+    "detailFieldUpdated": "বিস্তারিত কলাম \"{{name}}\" হালনাগাদ হয়েছে ({{value}})।",
     "targetTabClosedSampling": "বিস্তারিত পৃষ্ঠার নমুনা নেওয়ার সময় টার্গেট ট্যাব বন্ধ হয়ে গেছে।",
     "detailSamplingFailed": "বিস্তারিত নমুনা সংগ্রহ ব্যর্থ হয়েছে: {{error}}",
     "generateDetailColumnsFirst": "বিস্তারিত মোড শুরু করার আগে বিস্তারিত কলাম তৈরি করুন।",
@@ -312,6 +328,7 @@
     "couldNotStartPicker": "উপাদান নির্বাচক চালু করা যায়নি: {{error}}",
     "itemPickerTimeout": "নির্বাচনের সময় শেষ হয়েছে। পৃষ্ঠার একটি আইটেমে ক্লিক করুন বা Esc চেপে আবার চেষ্টা করুন।",
     "nextPickerTimeout": "\"Next\" বোতাম নির্বাচনের সময় শেষ হয়েছে। আবার চেষ্টা করুন অথবা উন্নত বিকল্পে সিলেক্টর দিন।",
+    "detailPickerTimeout": "বিস্তারিত ফিল্ড নির্বাচনের সময় শেষ হয়েছে। বিস্তারিত পৃষ্ঠার একটি মানে ক্লিক করুন বা Esc চেপে আবার চেষ্টা করুন।",
     "allowIncognito": "ইনকগনিটো মোড ব্যবহার করতে chrome://extensions থেকে OpenScrape-এর \"Allow in Incognito\" চালু করুন।",
     "couldNotOpenIncognito": "ইনকগনিটো উইন্ডো খোলা যায়নি।",
     "incognitoTabUnavailable": "ইনকগনিটো ট্যাব উপলব্ধ নয়।",

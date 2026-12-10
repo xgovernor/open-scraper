@@ -13,6 +13,7 @@ import type {
   DashboardNavigateTabResponse,
   DashboardNextResponse,
   DashboardOpenTabResponse,
+  DashboardPickDetailFieldResponse,
   DashboardPickNextResponse,
   DashboardPingTabResponse,
   DashboardPreviewSelectionResponse,
@@ -175,7 +176,7 @@ async function focusDashboardWindow(): Promise<void> {
 
 async function runPicker<T>(
   tabId: number,
-  mode: 'item' | 'next',
+  mode: 'item' | 'next' | 'detail',
   contentMessage: BackgroundToContentMessage,
   timeoutErrorKey: string,
   mapSuccess: (message: Extract<ContentPickerResultMessage, { ok: true }>) => T | null
@@ -234,6 +235,17 @@ async function startNextPicker(tabId: number): Promise<DashboardPickNextResponse
     { type: 'CONTENT_PICK_NEXT', promptText },
     'background.nextPickerTimeout',
     (msg) => (msg.nextSelector ? { nextSelector: msg.nextSelector, nextDna: msg.nextDna } : null)
+  );
+}
+
+async function startDetailFieldPicker(tabId: number): Promise<DashboardPickDetailFieldResponse> {
+  const promptText = await bgT('picker.promptDetail');
+  return runPicker(
+    tabId,
+    'detail',
+    { type: 'CONTENT_PICK_DETAIL_FIELD', promptText },
+    'background.detailPickerTimeout',
+    (msg) => (msg.detailField ? { field: msg.detailField, sampleValue: msg.sampleValue ?? '' } : null)
   );
 }
 
@@ -542,6 +554,9 @@ export default defineBackground(() => {
       case 'DASHBOARD_PICK_NEXT':
         if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
         return startNextPicker((message as any).tabId);
+      case 'DASHBOARD_PICK_DETAIL_FIELD':
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return startDetailFieldPicker((message as any).tabId);
       case 'DASHBOARD_PREVIEW_SELECTION': {
         const m = message as any;
         if (!isFiniteNumber(m.tabId) || !isStr(m.itemSelector) || !isFieldDefArray(m.fields)) return { ok: false, error: 'Invalid payload' } as DashboardPreviewSelectionResponse;
@@ -568,17 +583,25 @@ export default defineBackground(() => {
         const m = message as any;
         if (!isFiniteNumber(m.tabId)) return { ok: false, error: 'Invalid tabId' };
         if (m.maxFields !== undefined && !isFiniteNumber(m.maxFields)) return { ok: false, error: 'Invalid maxFields' };
+        if (m.waitForStability !== undefined && typeof m.waitForStability !== 'boolean') return { ok: false, error: 'Invalid waitForStability' };
+        if (m.stabilityTimeoutMs !== undefined && !isFiniteNumber(m.stabilityTimeoutMs)) return { ok: false, error: 'Invalid stabilityTimeoutMs' };
         return sendToTab(m.tabId, {
           type: 'CONTENT_SUGGEST_DETAIL_FIELDS',
-          maxFields: m.maxFields
+          maxFields: m.maxFields,
+          waitForStability: m.waitForStability,
+          stabilityTimeoutMs: m.stabilityTimeoutMs
         }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
       }
       case 'DASHBOARD_EXTRACT_DETAIL_PAGE': {
         const m = message as any;
         if (!isFiniteNumber(m.tabId) || !isFieldDefArray(m.fields)) return { ok: false, error: 'Invalid payload' };
+        if (m.waitForStability !== undefined && typeof m.waitForStability !== 'boolean') return { ok: false, error: 'Invalid waitForStability' };
+        if (m.stabilityTimeoutMs !== undefined && !isFiniteNumber(m.stabilityTimeoutMs)) return { ok: false, error: 'Invalid stabilityTimeoutMs' };
         return sendToTab(m.tabId, {
           type: 'CONTENT_EXTRACT_DETAIL_PAGE',
-          fields: m.fields
+          fields: m.fields,
+          waitForStability: m.waitForStability,
+          stabilityTimeoutMs: m.stabilityTimeoutMs
         }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
       }
       case 'DASHBOARD_CLICK_NEXT': {

@@ -27,10 +27,24 @@ interface AdvancedRunDrawerProps {
   onRemoveField: (fieldId: string) => void;
   onSaveDraft: () => void;
   onSampleDetails: () => void;
+  onPickDetailField: (fieldId?: string) => void;
+  isSamplingDetails: boolean;
   onUpdateDetailField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveDetailField: (fieldId: string) => void;
   onAddDetailField: () => void;
   onResetDetailFields: () => void;
+}
+
+type DetailSourceKey = 'jsonld' | 'articleBody' | 'microdata' | 'labelValue' | 'meta' | 'dna' | 'selector';
+
+function detailSourceKey(field: FieldDef): DetailSourceKey {
+  if (field.source === 'jsonld' || field.selector.startsWith('jsonld:')) return 'jsonld';
+  if (field.source === 'article-body' || field.selector === '@article-body') return 'articleBody';
+  if (field.source === 'microdata') return 'microdata';
+  if (field.source === 'label-value' || field.labelAnchor) return 'labelValue';
+  if (field.source === 'meta' || field.selector.startsWith('meta[') || field.selector.startsWith('link[')) return 'meta';
+  if (field.dna) return 'dna';
+  return 'selector';
 }
 
 export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
@@ -48,6 +62,8 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
   onRemoveField,
   onSaveDraft,
   onSampleDetails,
+  onPickDetailField,
+  isSamplingDetails,
   onUpdateDetailField,
   onRemoveDetailField,
   onAddDetailField,
@@ -222,7 +238,8 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
             <summary>{t('hero.advanced.detailColumnsSummary', { count: detailFields.length })}</summary>
             <div className="details-body">
               <div style={{display:'flex', gap:8, alignItems:'center', flexWrap:'wrap'}}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={onSampleDetails} disabled={isRunning || !currentPreview || !settings.detailUrlFieldId}>{t('hero.advanced.generateDetailColumns')}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onSampleDetails} disabled={isRunning || isSamplingDetails || !currentPreview || !settings.detailUrlFieldId}>{t('hero.advanced.generateDetailColumns')}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onPickDetailField()} disabled={isRunning || isSamplingDetails}>{t('hero.advanced.pickDetailField')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onAddDetailField} disabled={isRunning}>{t('hero.advanced.addDetailColumn')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDetailFields} disabled={isRunning}>{t('hero.advanced.clearDetailColumns')}</button>
                 <span className="muted" style={{fontSize:12}}>{t('hero.advanced.detailSampleHint', { count: settings.detailSampleCount })}</span>
@@ -234,22 +251,45 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
                     {detailFields.length === 0 && (
                       <tr><td colSpan={5} className="muted">{t('hero.advanced.noDetailColumns')}</td></tr>
                     )}
-                    {detailFields.map((field) => (
-                      <tr key={field.id}>
-                        <td><input className="input" value={field.name} onChange={(e) => onUpdateDetailField(field.id, { name: e.target.value })} /></td>
-                        <td>
-                          <select className="select" value={field.kind} onChange={(e) => onUpdateDetailField(field.id, { kind: e.target.value as FieldKind })}>
-                            <option value="text">{t('hero.advanced.fieldKinds.text')}</option>
-                            <option value="link">{t('hero.advanced.fieldKinds.link')}</option>
-                            <option value="image">{t('hero.advanced.fieldKinds.image')}</option>
-                            <option value="attribute">{t('hero.advanced.fieldKinds.attribute')}</option>
-                          </select>
-                        </td>
-                        <td><input className="input input-mono" value={field.selector} onChange={(e) => onUpdateDetailField(field.id, { selector: e.target.value })} /></td>
-                        <td><input className="input" placeholder={field.kind === 'attribute' ? t('hero.advanced.attributePlaceholder') : ''} value={field.attribute ?? ''} onChange={(e) => onUpdateDetailField(field.id, { attribute: e.target.value || undefined })} /></td>
-                        <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => onRemoveDetailField(field.id)}>{t('hero.advanced.remove')}</button></td>
-                      </tr>
-                    ))}
+                    {detailFields.map((field) => {
+                      const sourceKey = detailSourceKey(field);
+                      return (
+                        <tr key={field.id}>
+                          <td>
+                            <input className="input" value={field.name} onChange={(e) => onUpdateDetailField(field.id, { name: e.target.value })} />
+                            {field.sampleValue && (
+                              <div className="detail-sample-preview" title={field.sampleValue}>
+                                {field.sampleValue}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <select className="select" value={field.kind} onChange={(e) => onUpdateDetailField(field.id, { kind: e.target.value as FieldKind })}>
+                              <option value="text">{t('hero.advanced.fieldKinds.text')}</option>
+                              <option value="link">{t('hero.advanced.fieldKinds.link')}</option>
+                              <option value="image">{t('hero.advanced.fieldKinds.image')}</option>
+                              <option value="attribute">{t('hero.advanced.fieldKinds.attribute')}</option>
+                            </select>
+                          </td>
+                          <td>
+                            <input className="input input-mono" value={field.selector} onChange={(e) => onUpdateDetailField(field.id, { selector: e.target.value })} />
+                            <div className="detail-field-meta">
+                              <span className="detail-source-tag">{t(`hero.advanced.detailSources.${sourceKey}`)}</span>
+                              {field.labelAnchor && (
+                                <span className="muted">{field.labelAnchor}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td><input className="input" placeholder={field.kind === 'attribute' ? t('hero.advanced.attributePlaceholder') : ''} value={field.attribute ?? ''} onChange={(e) => onUpdateDetailField(field.id, { attribute: e.target.value || undefined })} /></td>
+                          <td>
+                            <div className="detail-row-actions">
+                              <button type="button" className="btn btn-secondary btn-sm" disabled={isRunning || isSamplingDetails} onClick={() => onPickDetailField(field.id)}>{t('hero.advanced.repickDetailField')}</button>
+                              <button type="button" className="btn btn-secondary btn-sm" disabled={isRunning} onClick={() => onRemoveDetailField(field.id)}>{t('hero.advanced.remove')}</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

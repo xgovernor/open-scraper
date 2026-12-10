@@ -88,10 +88,21 @@
       "samplePages": "Sample pages",
       "detailColumnsSummary": "Detail page columns ({{count}})",
       "generateDetailColumns": "Generate detail columns (sample)",
+      "pickDetailField": "Pick field on page",
+      "repickDetailField": "Re-pick",
       "addDetailColumn": "Add detail column",
       "clearDetailColumns": "Clear detail columns",
-      "noDetailColumns": "No detail columns yet. Click “Generate detail columns (sample)”.",
+      "noDetailColumns": "No detail columns yet. Click “Generate detail columns (sample)” or “Pick field on page”.",
       "detailSampleHint": "Samples the first {{count}} preview links, then returns to the list page.",
+      "detailSources": {
+        "jsonld": "JSON-LD",
+        "articleBody": "Body",
+        "microdata": "Microdata",
+        "labelValue": "Label",
+        "meta": "Meta",
+        "dna": "DNA",
+        "selector": "CSS"
+      },
       "remove": "Remove"
     },
     "reopenAndResume": "Reopen & resume",
@@ -213,6 +224,7 @@
   "picker": {
     "promptItem": "OpenScrape: Hover over an item and click to select (Esc to cancel).",
     "promptNext": "OpenScrape: Click the \"Next\" button or link on the page (Esc to cancel).",
+    "promptDetail": "OpenScrape: Click any value on this detail page to capture it as a column (Esc to cancel).",
     "cancelled": "Selection cancelled."
   },
   "messages": {
@@ -298,6 +310,10 @@
     "suggestDetailFieldsFailed": "Failed to suggest detail fields",
     "noDetailFieldsDetected": "No detail fields detected from sampled pages.",
     "detailColumnsReady": "Detail columns ready ({{count}}). Review in Advanced options, then press Start.",
+    "openingSampleDetailPage": "Opening a sample detail page so you can pick a field...",
+    "pickingDetailField": "Click any value on the detail page to add it as a column (Esc to cancel).",
+    "detailFieldPicked": "Added detail column \"{{name}}\" ({{value}}).",
+    "detailFieldUpdated": "Updated detail column \"{{name}}\" ({{value}}).",
     "targetTabClosedSampling": "Target tab closed while sampling detail pages.",
     "detailSamplingFailed": "Detail sampling failed: {{error}}",
     "generateDetailColumnsFirst": "Generate detail columns before starting Details mode.",
@@ -312,6 +328,7 @@
     "couldNotStartPicker": "Could not start element picker: {{error}}",
     "itemPickerTimeout": "Selection timed out. Click an item on the page or press Esc, then try again.",
     "nextPickerTimeout": "\"Next\" button selection timed out. Try again or enter a selector in Advanced options.",
+    "detailPickerTimeout": "Detail field selection timed out. Click a value on the detail page or press Esc, then try again.",
     "allowIncognito": "Enable \"Allow in Incognito\" for OpenScrape in chrome://extensions to use incognito mode.",
     "couldNotOpenIncognito": "Could not open incognito window.",
     "incognitoTabUnavailable": "Incognito tab is unavailable.",
