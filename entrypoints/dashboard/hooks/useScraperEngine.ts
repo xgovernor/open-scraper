@@ -257,6 +257,7 @@ export function useScraperEngine() {
   const extensionSettingsRef = useRef<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
   const runLoopRef = useRef<Promise<void> | null>(null);
+  const refreshRequestRef = useRef(0);
   const stopRequestedRef = useRef<boolean>(false);
   const pauseRequestedRef = useRef<boolean>(false);
   const seenFingerprintsRef = useRef<Set<string>>(new Set());
@@ -555,10 +556,14 @@ export function useScraperEngine() {
 
   const refreshActiveTab = useCallback(async (forceInspect = false): Promise<SelectionPreview | null> => {
     if (runLoopRef.current) return currentPreviewRef.current;
+    const requestId = ++refreshRequestRef.current;
+    const isStale = () => requestId !== refreshRequestRef.current || !!runLoopRef.current;
     setConn('connecting', (tr) => tr('connection.checkingTab'));
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_GET_ACTIVE_TAB'
     })) as DashboardGetActiveTabResponse;
+
+    if (isStale()) return currentPreviewRef.current;
 
     if (!response.ok) {
       setConn('error', (tr) => tr('connection.error'));
@@ -590,7 +595,9 @@ export function useScraperEngine() {
       return null;
     }
 
-    return await autoInspectTab(response.value.tab);
+    const preview = await autoInspectTab(response.value.tab);
+    if (isStale()) return currentPreviewRef.current;
+    return preview;
   }, [autoInspectTab, setConn, setRunMessage, updateTab]);
 
   const restorePausedSessionIfMatching = useCallback(async (preview: SelectionPreview | null) => {
@@ -2392,8 +2399,8 @@ export function useScraperEngine() {
         session = sessions[0] ?? null;
       }
       if (!session) {
-        const msg = 'No scrape session found for logs.';
-        setRunMessage(msg);
+        const msg = i18nInstance.t('messages.noSessionLogs');
+        setRunMessage((tr) => tr('messages.noSessionLogs'));
         return msg;
       }
       const logs = await getSessionLogs(session.id);
@@ -2421,15 +2428,18 @@ export function useScraperEngine() {
         new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
       );
       const msg = logs.length > 0
-        ? `Downloaded ${logs.length} log entries.`
-        : 'Downloaded log file (0 entries). Enable detailed logging before a run to capture logs.';
-      setRunMessage(msg);
+        ? i18nInstance.t('messages.downloadedLogs', { count: logs.length })
+        : i18nInstance.t('messages.downloadedLogsEmpty');
+      setRunMessage(logs.length > 0
+        ? (tr) => tr('messages.downloadedLogs', { count: logs.length })
+        : (tr) => tr('messages.downloadedLogsEmpty'));
       return msg;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const err = error instanceof Error ? error.message : String(error);
       console.error('[OpenScrape] downloadLogs failed', error);
-      setRunMessage(`Could not download logs: ${msg}`);
-      throw error instanceof Error ? error : new Error(msg);
+      const msg = i18nInstance.t('messages.downloadLogsFailed', { error: err });
+      setRunMessage((tr) => tr('messages.downloadLogsFailed', { error: err }));
+      throw error instanceof Error ? error : new Error(err);
     }
   }, [setRunMessage]);
 
