@@ -235,6 +235,7 @@
     "inspectingPage": "সক্রিয় পৃষ্ঠা পরীক্ষা করা হচ্ছে...",
     "inspectingTables": "টেবিল ও তালিকার জন্য পৃষ্ঠা পরীক্ষা করা হচ্ছে...",
     "historyCleared": "স্ক্র্যাপ ইতিহাস মুছে ফেলা হয়েছে।",
+    "datasetDeleted": "\"{{name}}\" ডেটাসেট মুছে ফেলা হয়েছে।",
     "foundItems": "{{items}} ({{columns}}) পাওয়া গেছে। স্ক্র্যাপ বা এক্সপোর্টের জন্য প্রস্তুত।",
     "noTableDetected": "কোনো টেবিল শনাক্ত হয়নি। হাতে বাছাই করতে উপাদান বাছাই ক্লিক করুন।",
     "detectTabFailed": "সক্রিয় ট্যাব শনাক্ত করা যায়নি: {{error}}",
@@ -343,6 +344,17 @@
     "extractFailed": "পৃষ্ঠা থেকে ডেটা সংগ্রহ করা যায়নি: {{error}}",
     "clickNextFailed": "Next-এ ক্লিক করা যায়নি: {{error}}",
     "scrollFailed": "স্ক্রল করা যায়নি: {{error}}"
+  },
+  "datasets": {
+    "menuAria": "সংরক্ষিত ডেটাসেট",
+    "title": "সংরক্ষিত ডেটাসেট",
+    "empty": "এখনও কোনো স্ক্র্যাপ করা ডেটাসেট নেই।",
+    "downloadTitle": "CSV ডাউনলোড করুন",
+    "downloadAria": "{{name}} CSV হিসেবে ডাউনলোড করুন",
+    "noRowsToDownload": "ডাউনলোড করার মতো কোনো সারি নেই",
+    "deleteTitle": "ডেটাসেট মুছুন",
+    "deleteAria": "{{name}} মুছুন",
+    "cannotDeleteRunning": "স্ক্র্যাপিং চলাকালীন মুছা যাবে না"
   },
   "common": {
     "close": "বন্ধ করুন",

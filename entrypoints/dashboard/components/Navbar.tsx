@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ConnectionStatus, TargetTab } from '../../../shared/types';
+import type { ConnectionStatus, SessionState, TargetTab } from '../../../shared/types';
+import { DatasetsMenu } from './DatasetsMenu';
 
 interface NavbarProps {
   activeTab: TargetTab | null;
@@ -8,6 +9,11 @@ interface NavbarProps {
   connectionLabel: string;
   theme: 'light' | 'dark';
   settingsOpen: boolean;
+  savedSessions: SessionState[];
+  activeRunningSessionId: string | null;
+  onRefreshSavedSessions: () => Promise<void>;
+  onDownloadSavedSession: (session: SessionState) => Promise<void>;
+  onDeleteSavedSession: (session: SessionState) => Promise<void>;
   onToggleSettings: () => void;
   onToggleTheme: () => void;
 }
@@ -18,6 +24,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   connectionLabel,
   theme,
   settingsOpen,
+  savedSessions,
+  activeRunningSessionId,
+  onRefreshSavedSessions,
+  onDownloadSavedSession,
+  onDeleteSavedSession,
   onToggleSettings,
   onToggleTheme
 }) => {
@@ -42,6 +53,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
       <div className="navbar-actions">
         <div className={`pill pill-${connectionStatus}`}>{connectionLabel}</div>
+        <DatasetsMenu
+          sessions={savedSessions}
+          activeRunningSessionId={activeRunningSessionId}
+          onRefresh={onRefreshSavedSessions}
+          onDownload={onDownloadSavedSession}
+          onDelete={onDeleteSavedSession}
+        />
         <button
           type="button"
           className="pill-icon-btn"

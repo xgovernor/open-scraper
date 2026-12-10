@@ -21,6 +21,11 @@ export const App: React.FC = () => {
           connectionLabel={engine.connectionLabel}
           theme={engine.extensionSettings.theme ?? 'light'}
           settingsOpen={settingsOpen}
+          savedSessions={engine.savedSessions}
+          activeRunningSessionId={engine.isRunning ? engine.activeSession?.id ?? null : null}
+          onRefreshSavedSessions={engine.refreshSavedSessions}
+          onDownloadSavedSession={engine.downloadSavedSession}
+          onDeleteSavedSession={engine.deleteSavedSession}
           onToggleSettings={() => {
             void engine.refreshStorageSummary();
             void engine.refreshIncognitoAccess();

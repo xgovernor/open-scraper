@@ -358,6 +358,24 @@ export async function clearSessionLogs(sessionId: string): Promise<void> {
   await txDone(tx);
 }
 
+export async function deleteSession(sessionId: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(['sessions', 'rows', 'logs'], 'readwrite');
+  const sessionsStore = tx.objectStore('sessions');
+  const rowsStore = tx.objectStore('rows');
+  const logsStore = tx.objectStore('logs');
+
+  sessionsStore.delete(sessionId);
+
+  const rowKeys = (await req(rowsStore.index('by_session').getAllKeys(IDBKeyRange.only(sessionId)))) as IDBValidKey[];
+  for (const key of rowKeys) rowsStore.delete(key);
+
+  const logKeys = (await req(logsStore.index('by_session').getAllKeys(IDBKeyRange.only(sessionId)))) as IDBValidKey[];
+  for (const key of logKeys) logsStore.delete(key);
+
+  await txDone(tx);
+}
+
 export async function clearAllData(): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(['sessions', 'rows', 'logs'], 'readwrite');

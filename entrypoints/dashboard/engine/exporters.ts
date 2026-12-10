@@ -27,6 +27,7 @@ import {
 import {
   appendTextFile,
   clearFile,
+  deleteFile,
   deleteFilesByPrefix,
   downloadOpfsFile,
   hasOpfsFile
@@ -93,6 +94,16 @@ export async function rebuildSessionOpfsExports(
   });
 
   tracker.signature = buildExportSignature(session.id, exportFields, opts);
+}
+
+export async function deleteSessionOpfsExports(
+  session: SessionState,
+  tracker: OpfsExportTracker
+): Promise<void> {
+  if (tracker.signature?.startsWith(`${session.id}|`)) {
+    tracker.signature = null;
+  }
+  await Promise.all([deleteFile(csvName(session)), deleteFile(jsonlName(session))]);
 }
 
 export async function clearAllOpfsExports(tracker: OpfsExportTracker): Promise<void> {
@@ -238,6 +249,26 @@ export async function exportCsvData(ctx: ExportContext): Promise<void> {
     new Blob([rowsToCsv(source.rows, source.fields, true, opts)], { type: 'text/csv;charset=utf-8' })
   );
   ctx.setRunMessage((tr) => tr('messages.exportedCsv', { rows: tr('units.row', { count: source.rows.length }) }));
+}
+
+export async function exportSavedSessionCsv(
+  session: SessionState,
+  extensionSettings: ExtensionSettings,
+  setRunMessage: MessageSetter
+): Promise<void> {
+  const fields = getSessionExportFields(session);
+  const opts = getExportFormatOptions(extensionSettings);
+  const filename = makeExportName(session, 'csv');
+  const parts: BlobPart[] = [csvHeaderLine(fields, opts)];
+  const count = await iterateSessionRowsSync(session.id, (batch) => {
+    parts.push(rowsToCsv(batch, fields, false, opts));
+  });
+  if (count === 0) {
+    setRunMessage((tr) => tr('messages.noDataExport'));
+    return;
+  }
+  downloadBlob(filename, new Blob(parts, { type: 'text/csv;charset=utf-8' }));
+  setRunMessage((tr) => tr('messages.exportedCsv', { rows: tr('units.row', { count }) }));
 }
 
 export async function exportJsonlData(ctx: ExportContext): Promise<void> {

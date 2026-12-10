@@ -37,6 +37,7 @@ import {
 } from '../../../shared/types';
 import {
   clearAllData,
+  deleteSession,
   getAllSessions,
   getSessionRows,
   getStorageSummary,
@@ -45,10 +46,12 @@ import {
 import {
   clearAllOpfsExports,
   copyDataToClipboard,
+  deleteSessionOpfsExports,
   downloadLogsForSession,
   ensureSessionOpfsExports,
   exportCsvData,
   exportJsonlData,
+  exportSavedSessionCsv,
   exportXlsxData,
   rebuildSessionOpfsExports,
   type ExportContext,
@@ -120,6 +123,7 @@ export function useScraperEngine() {
   const [extensionSettings, setExtensionSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
   const [storageSummary, setStorageSummary] = useState<StorageSummary>({ sessions: 0, rows: 0, logs: 0 });
+  const [savedSessions, setSavedSessions] = useState<SessionState[]>([]);
   const [detailFields, setDetailFields] = useState<FieldDef[]>([]);
   const [detailPreviewByUrl, setDetailPreviewByUrl] = useState<Record<string, ScrapedRow>>({});
   const [isSamplingDetails, setIsSamplingDetails] = useState(false);
@@ -172,10 +176,20 @@ export function useScraperEngine() {
     });
   }, []);
 
+  const refreshSavedSessions = useCallback(async () => {
+    try {
+      const sessions = await getAllSessions();
+      setSavedSessions(sessions);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const refreshStorageSummary = useCallback(async () => {
     try {
-      const summary = await getStorageSummary();
+      const [summary, sessions] = await Promise.all([getStorageSummary(), getAllSessions()]);
       setStorageSummary(summary);
+      setSavedSessions(sessions);
     } catch {
       // ignore
     }
@@ -262,9 +276,34 @@ export function useScraperEngine() {
     activeSessionRef.current = null;
     setActiveSession(null);
     setSessionRows([]);
+    setRecovery(null);
     await refreshStorageSummary();
     setRunMessage((tr) => tr('messages.historyCleared'));
   }, [refreshStorageSummary, setRunMessage]);
+
+  const downloadSavedSession = useCallback(
+    async (session: SessionState) => {
+      await exportSavedSessionCsv(session, extensionSettingsRef.current, setRunMessage);
+    },
+    [setRunMessage]
+  );
+
+  const deleteSavedSession = useCallback(
+    async (session: SessionState) => {
+      if (runLoopRef.current && activeRunSessionIdRef.current === session.id) return;
+      await deleteSession(session.id);
+      await deleteSessionOpfsExports(session, opfsTrackerRef.current);
+      if (activeSessionRef.current?.id === session.id) {
+        activeSessionRef.current = null;
+        setActiveSession(null);
+        setSessionRows([]);
+        setRecovery(null);
+      }
+      await refreshStorageSummary();
+      setRunMessage((tr) => tr('messages.datasetDeleted', { name: session.config.name || session.id }));
+    },
+    [refreshStorageSummary, setRunMessage]
+  );
 
   const setConn = useCallback((status: ConnectionStatus, labelRender?: (tr: TFunction) => string) => {
     setConnectionStatus(status);
@@ -1757,6 +1796,7 @@ export function useScraperEngine() {
     extensionSettings,
     incognitoAllowed,
     storageSummary,
+    savedSessions,
     isSamplingDetails,
     detailSamplingProgress,
 
@@ -1765,11 +1805,14 @@ export function useScraperEngine() {
     showingCollected,
 
     refreshStorageSummary,
+    refreshSavedSessions,
     refreshIncognitoAccess,
     updateSettings,
     updateExtensionSettings,
     resetExtensionSettings,
     clearHistory,
+    downloadSavedSession,
+    deleteSavedSession,
     openExtensionSettings,
     toggleTheme,
     tryAnotherTable,

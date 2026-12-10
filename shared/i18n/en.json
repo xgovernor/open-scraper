@@ -235,6 +235,7 @@
     "inspectingPage": "Inspecting active page...",
     "inspectingTables": "Inspecting page for tables and lists...",
     "historyCleared": "Scrape history cleared.",
+    "datasetDeleted": "Deleted dataset \"{{name}}\".",
     "foundItems": "Found {{items}} ({{columns}}). Ready to scrape or export.",
     "noTableDetected": "No table detected. Click Pick element to select items manually.",
     "detectTabFailed": "Failed to detect active tab: {{error}}",
@@ -343,6 +344,17 @@
     "extractFailed": "Could not extract page: {{error}}",
     "clickNextFailed": "Could not click next: {{error}}",
     "scrollFailed": "Could not scroll: {{error}}"
+  },
+  "datasets": {
+    "menuAria": "Saved datasets",
+    "title": "Saved datasets",
+    "empty": "No scraped datasets yet.",
+    "downloadTitle": "Download CSV",
+    "downloadAria": "Download {{name}} as CSV",
+    "noRowsToDownload": "No saved rows to download",
+    "deleteTitle": "Delete dataset",
+    "deleteAria": "Delete {{name}}",
+    "cannotDeleteRunning": "Cannot delete while scraping is running"
   },
   "common": {
     "close": "Close",
