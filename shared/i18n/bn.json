@@ -121,7 +121,7 @@
     "resetColumnsTitle": "শনাক্তকৃত কলাম ফিরিয়ে আনুন",
     "exportMenu": "⬇ এক্সপোর্ট",
     "exportCsv": "CSV (.csv)",
-    "exportExcel": "Excel (.xls)",
+    "exportExcel": "Excel (.xlsx)",
     "exportJsonl": "JSONL (.jsonl)",
     "copy": "ক্লিপবোর্ডে কপি",
     "emptyNoTab": "শুরু করতে ব্রাউজারে একটি <strong>HTTP/HTTPS</strong> পৃষ্ঠা খুলুন, তারপর OpenScrape আইকনে ক্লিক করুন।",
@@ -133,7 +133,8 @@
     "headerSortAria": "{{name}} সাজান",
     "headerRemoveTitle": "কলাম সরান",
     "headerRemoveAria": "{{name}} সরান",
-    "defaultColumnName": "কলাম {{index}}"
+    "defaultColumnName": "কলাম {{index}}",
+    "defaultDetailColumnName": "বিস্তারিত {{index}}"
   },
   "settings": {
     "title": "এক্সটেনশন সেটিংস",
@@ -176,6 +177,8 @@
     "detailedLoggingHint": "প্রতিটি স্ক্র্যাপ জবের ধাপ, রিকোয়েস্ট/রেসপন্স, পেলোড এবং পেজ নেটওয়ার্ক ইভেন্ট রেকর্ড করে। ডিবাগের জন্য; বড় হতে পারে।",
     "logsSummary": "লগ এন্ট্রি: {{count}}",
     "downloadLogs": "জব লগ ডাউনলোড (JSON)",
+    "logsDownloading": "ডাউনলোড হচ্ছে...",
+    "logsDownloadFailed": "ডাউনলোড ব্যর্থ হয়েছে।",
     "storageGroup": "লোকাল স্টোরেজ",
     "storageSummary": "লোকালে সংরক্ষিত: <strong>{{sessions}}</strong>টি {{sessionLabel}}, <strong>{{rows}}</strong>টি {{rowLabel}}।",
     "clearHistory": "ইতিহাস মুছুন",
@@ -193,6 +196,8 @@
     "row_other": "{{count}}টি সারি",
     "page_one": "{{count}}টি পৃষ্ঠা",
     "page_other": "{{count}}টি পৃষ্ঠা",
+    "detailPage_one": "{{count}}টি বিস্তারিত পৃষ্ঠা",
+    "detailPage_other": "{{count}}টি বিস্তারিত পৃষ্ঠা",
     "sessionWord_one": "সেশন",
     "sessionWord_other": "সেশন",
     "rowWord_one": "সারি",
@@ -269,19 +274,37 @@
     "noDataExport": "এক্সপোর্ট করার মতো ডেটা নেই। প্রথমে একটি টেবিল বাছাই বা পরীক্ষা করুন।",
     "exportedCsv": "CSV এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "exportedJsonl": "JSONL এক্সপোর্ট সম্পন্ন ({{rows}})।",
-    "exportedExcel": "Excel (.xls) এক্সপোর্ট সম্পন্ন ({{rows}})।",
+    "exportedExcel": "Excel (.xlsx) এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "copiedRows": "{{rows}} ক্লিপবোর্ডে কপি করা হয়েছে।",
     "invalidUrlRange": "অবৈধ URL পরিসীমা",
-    "targetTabClosedPaused": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। {rows} সেভ রেখে স্ক্র্যাপিং বিরতি দেওয়া হয়েছে।",
+    "targetTabClosedPaused": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। {{rows}} সেভ রেখে স্ক্র্যাপিং বিরতি দেওয়া হয়েছে।",
     "targetTabClosed": "টার্গেট ট্যাব বন্ধ হয়ে গেছে।",
     "tabClosedReopenPrompt": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। পুনরায় চালু করতে এটি আবার খুলুন বা বর্তমান ট্যাবে যান।",
     "reopenAndResume": "আবার খুলে চালু করুন",
     "resumeOnCurrentTab": "বর্তমান ট্যাবে চালু করুন",
     "reopeningTab": "টার্গেট ট্যাব আবার খোলা হচ্ছে...",
-    "couldNotReopen": "টার্গেট ট্যাব আবার খোলা যায়নি: {error}",
+    "couldNotReopen": "টার্গেট ট্যাব আবার খোলা যায়নি: {{error}}",
     "resumedOnCurrentTab": "বর্তমান ট্যাবে পুনরায় চালু হয়েছে।",
     "blockedPaused": "বিরতি: {{reason}}। পেজে চেকটি সমাধান করুন, তারপর Resume ক্লিক করুন।",
-    "resumingAfterBlock": "চেকের পরে আবার চালু হচ্ছে..."
+    "resumingAfterBlock": "চেকের পরে আবার চালু হচ্ছে...",
+    "listPhaseDoneStartingDetails": "তালিকা ধাপ সম্পন্ন। {{rows}} সংরক্ষিত হয়েছে। বিস্তারিত পৃষ্ঠা শুরু হচ্ছে...",
+    "scrapingDetailPage": "বিস্তারিত স্ক্র্যাপ হচ্ছে {{current}}/{{total}}: {{url}}",
+    "detailExtractionFailed": "বিস্তারিত ডেটা সংগ্রহ ব্যর্থ হয়েছে",
+    "noDetailFieldsExtracted": "এই পৃষ্ঠা থেকে কোনো বিস্তারিত ফিল্ড পাওয়া যায়নি",
+    "finishedWithDetails": "সম্পন্ন। {{rows}} সংরক্ষিত হয়েছে, {{details}} স্ক্র্যাপ করা হয়েছে।",
+    "selectDetailLinkFirst": "প্রথমে একটি বিস্তারিত লিংক কলাম নির্বাচন করুন।",
+    "noValidDetailUrls": "প্রিভিউ সারিতে কোনো বৈধ বিস্তারিত URL পাওয়া যায়নি।",
+    "samplingDetailPage": "বিস্তারিত পৃষ্ঠার নমুনা নেওয়া হচ্ছে {{current}}/{{total}}...",
+    "suggestDetailFieldsFailed": "বিস্তারিত ফিল্ড শনাক্ত করা যায়নি",
+    "noDetailFieldsDetected": "নমুনা পৃষ্ঠাগুলো থেকে কোনো বিস্তারিত ফিল্ড শনাক্ত হয়নি।",
+    "detailColumnsReady": "বিস্তারিত কলাম প্রস্তুত ({{count}})। উন্নত বিকল্পে যাচাই করে শুরু করুন।",
+    "targetTabClosedSampling": "বিস্তারিত পৃষ্ঠার নমুনা নেওয়ার সময় টার্গেট ট্যাব বন্ধ হয়ে গেছে।",
+    "detailSamplingFailed": "বিস্তারিত নমুনা সংগ্রহ ব্যর্থ হয়েছে: {{error}}",
+    "generateDetailColumnsFirst": "বিস্তারিত মোড শুরু করার আগে বিস্তারিত কলাম তৈরি করুন।",
+    "noSessionForLogs": "লগের জন্য কোনো স্ক্র্যাপ সেশন পাওয়া যায়নি।",
+    "logsDownloaded": "{{count}}টি লগ এন্ট্রি ডাউনলোড হয়েছে।",
+    "logsDownloadedEmpty": "লগ ফাইল ডাউনলোড হয়েছে (0টি এন্ট্রি)। লগ সংরক্ষণ করতে রানের আগে বিস্তারিত লগিং চালু করুন।",
+    "logsDownloadFailed": "লগ ডাউনলোড করা যায়নি: {{error}}"
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",
@@ -301,6 +324,7 @@
     "scrollFailed": "স্ক্রল করা যায়নি: {{error}}"
   },
   "common": {
-    "close": "বন্ধ করুন"
+    "close": "বন্ধ করুন",
+    "resizePanel": "প্যানেলের আকার পরিবর্তন করুন"
   }
 }

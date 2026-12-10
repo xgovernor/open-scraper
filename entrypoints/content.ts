@@ -8,6 +8,12 @@ import {
   type DashboardHighlightResponse,
   type DashboardNextResponse as ContentNextResponse
 } from '../shared/protocol';
+import {
+  detectBlockedReason,
+  detectDetailBlockedReason,
+  hasSubstantialDetailFields,
+  hasSubstantialDetailRow
+} from '../core/blocked';
 import { autoInspectPage, buildSelectionPreview, extractRows, findItemsWithHealing } from '../core/extract';
 import { extractDetailRecord, suggestDetailFields } from '../core/detail';
 import { captureElementDna, detectNextButton, resolveNextButton } from '../core/dna';
@@ -191,41 +197,6 @@ function startPicker(mode: 'item' | 'next' = 'item', promptText?: string) {
   document.addEventListener('keydown', onKey, true);
 }
 
-function detectBlockedReason(extractedCount = 0): string | undefined {
-  if (extractedCount > 0) return undefined;
-
-  const title = (document.title || '').trim().toLowerCase();
-  const body = (document.body?.innerText || '').trim().slice(0, 3000).toLowerCase();
-
-  if (document.querySelector('#cf-challenge-running, .cf-browser-verification, #challenge-form')) {
-    return 'captcha';
-  }
-  if (/^(just a moment|attention required)/i.test(title) || /\b(cloudflare|captcha)\b/i.test(title)) {
-    return 'captcha';
-  }
-  if (/^(access denied|403 forbidden|forbidden)\b/i.test(title)) {
-    return 'access_denied';
-  }
-  if (/^(429|too many requests)\b/i.test(title)) {
-    return 'rate_limit';
-  }
-  if (body.length < 1500) {
-    if (/unusual traffic|verify you are human|are you a robot/.test(body)) {
-      return 'bot_verification';
-    }
-    if (/access denied|403 forbidden/.test(body)) {
-      return 'access_denied';
-    }
-    if (/too many requests|rate limit exceeded/.test(body)) {
-      return 'rate_limit';
-    }
-  }
-  const hasPasswordInput = document.querySelector('input[type="password"]') !== null;
-  if (hasPasswordInput && (/\b(sign in|log in|login)\b/i.test(title) || body.length < 1500)) {
-    return 'login_wall';
-  }
-  return undefined;
-}
 
 async function waitForChange(
   itemSelector: string,
@@ -267,7 +238,7 @@ function getPageSnapshot(itemSelector: string, itemDna?: ContainerDna): { count:
   const items = findItemsWithHealing(document, itemSelector, itemDna);
   const count = items.length;
   const first = normalizeText(items[0]?.textContent).slice(0, 200);
-  return { count, first, url: location.href, blocked: detectBlockedReason(count) };
+  return { count, first, url: location.href, blocked: detectBlockedReason(document, count) };
 }
 
 async function clickNext(
@@ -278,7 +249,7 @@ async function clickNext(
 ): Promise<ContentNextResponse> {
   try {
     const beforeItems = findItemsWithHealing(document, itemSelector, itemDna);
-    const blockedBefore = detectBlockedReason(beforeItems.length);
+    const blockedBefore = detectBlockedReason(document, beforeItems.length);
     if (blockedBefore) return { ok: true, value: { changed: false, blocked: blockedBefore, url: location.href } };
     const el = resolveNextButton(nextSelector, nextDna, document, location.href);
     if (!el || isElementDisabled(el)) {
@@ -311,7 +282,7 @@ async function scrollNext(
   try {
     const beforeItems = findItemsWithHealing(document, itemSelector, itemDna);
     const beforeCount = beforeItems.length;
-    const blockedBefore = detectBlockedReason(beforeCount);
+    const blockedBefore = detectBlockedReason(document, beforeCount);
     if (blockedBefore) return { ok: true, value: { changed: false, blocked: blockedBefore, url: location.href } };
     const beforeFirst = normalizeText(beforeItems[0]?.textContent).slice(0, 200);
 
@@ -324,7 +295,7 @@ async function scrollNext(
 
     const { changed } = await waitForChange(itemSelector, itemDna, beforeCount, beforeFirst, location.href, timeoutMs);
     const afterCount = findItemsWithHealing(document, itemSelector, itemDna).length;
-    return { ok: true, value: { changed, blocked: detectBlockedReason(afterCount), url: location.href } };
+    return { ok: true, value: { changed, blocked: detectBlockedReason(document, afterCount), url: location.href } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -412,7 +383,7 @@ export default defineContentScript({
       if (message?.type === 'CONTENT_EXTRACT_PAGE') {
         try {
           const { rows } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
-          const blocked = detectBlockedReason(rows.length);
+          const blocked = detectBlockedReason(document, rows.length);
           const response: ContentExtractPageResponse = {
             ok: true,
             value: {
@@ -427,8 +398,8 @@ export default defineContentScript({
       }
       if (message?.type === 'CONTENT_SUGGEST_DETAIL_FIELDS') {
         try {
-          const blocked = detectBlockedReason(1);
           const fields = suggestDetailFields(document, message.maxFields ?? 24);
+          const blocked = detectDetailBlockedReason(document, hasSubstantialDetailFields(fields));
           return Promise.resolve({ ok: true, value: { fields, pageUrl: location.href, pageTitle: document.title || location.href, blocked } });
         } catch (error) {
           return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -437,8 +408,7 @@ export default defineContentScript({
       if (message?.type === 'CONTENT_EXTRACT_DETAIL_PAGE') {
         try {
           const row = extractDetailRecord(document, message.fields);
-          const nonEmpty = Object.values(row).some((v) => String(v || '').trim().length > 0);
-          const blocked = detectBlockedReason(nonEmpty ? 1 : 0);
+          const blocked = detectDetailBlockedReason(document, hasSubstantialDetailRow(message.fields, row));
           return Promise.resolve({
             ok: true,
             value: {

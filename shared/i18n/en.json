@@ -121,7 +121,7 @@
     "resetColumnsTitle": "Restore detected columns",
     "exportMenu": "⬇ Export",
     "exportCsv": "CSV (.csv)",
-    "exportExcel": "Excel (.xls)",
+    "exportExcel": "Excel (.xlsx)",
     "exportJsonl": "JSONL (.jsonl)",
     "copy": "Copy to clipboard",
     "emptyNoTab": "Open an <strong>HTTP/HTTPS</strong> page in your browser, then click the OpenScrape icon.",
@@ -133,7 +133,8 @@
     "headerSortAria": "Sort {{name}}",
     "headerRemoveTitle": "Remove column",
     "headerRemoveAria": "Remove {{name}}",
-    "defaultColumnName": "Column {{index}}"
+    "defaultColumnName": "Column {{index}}",
+    "defaultDetailColumnName": "Detail {{index}}"
   },
   "settings": {
     "title": "Extension Settings",
@@ -176,6 +177,8 @@
     "detailedLoggingHint": "Records per-step requests, responses, payloads, and page network events for each scrape job. Use for debugging; can grow large.",
     "logsSummary": "Log entries: {{count}}",
     "downloadLogs": "Download job logs (JSON)",
+    "logsDownloading": "Downloading...",
+    "logsDownloadFailed": "Download failed.",
     "storageGroup": "Local Storage",
     "storageSummary": "Stored locally: <strong>{{sessions}}</strong> {{sessionLabel}}, <strong>{{rows}}</strong> {{rowLabel}}.",
     "clearHistory": "Clear scrape history",
@@ -193,6 +196,8 @@
     "row_other": "{{count}} rows",
     "page_one": "{{count}} page",
     "page_other": "{{count}} pages",
+    "detailPage_one": "{{count}} detail page",
+    "detailPage_other": "{{count}} detail pages",
     "sessionWord_one": "session",
     "sessionWord_other": "sessions",
     "rowWord_one": "row",
@@ -269,19 +274,37 @@
     "noDataExport": "No data to export. Inspect or select a table first.",
     "exportedCsv": "Exported CSV ({{rows}}).",
     "exportedJsonl": "Exported JSONL ({{rows}}).",
-    "exportedExcel": "Exported Excel (.xls) ({{rows}}).",
+    "exportedExcel": "Exported Excel (.xlsx) ({{rows}}).",
     "copiedRows": "Copied {{rows}} to clipboard.",
     "invalidUrlRange": "Invalid URL range",
-    "targetTabClosedPaused": "Target tab was closed. Scraping paused with {rows} saved.",
+    "targetTabClosedPaused": "Target tab was closed. Scraping paused with {{rows}} saved.",
     "targetTabClosed": "Target tab was closed.",
     "tabClosedReopenPrompt": "Target tab was closed. Reopen it or switch to the current tab to resume.",
     "reopenAndResume": "Reopen & resume",
     "resumeOnCurrentTab": "Resume on current tab",
     "reopeningTab": "Reopening target tab...",
-    "couldNotReopen": "Could not reopen target tab: {error}",
+    "couldNotReopen": "Could not reopen target tab: {{error}}",
     "resumedOnCurrentTab": "Resumed on current tab.",
     "blockedPaused": "Paused: {{reason}}. Solve the check in the page, then click Resume.",
-    "resumingAfterBlock": "Resuming after check..."
+    "resumingAfterBlock": "Resuming after check...",
+    "listPhaseDoneStartingDetails": "List phase done. {{rows}} saved. Starting detail pages...",
+    "scrapingDetailPage": "Scraping detail {{current}}/{{total}}: {{url}}",
+    "detailExtractionFailed": "Detail extraction failed",
+    "noDetailFieldsExtracted": "No detail fields extracted from this page",
+    "finishedWithDetails": "Finished. Saved {{rows}}, scraped {{details}}.",
+    "selectDetailLinkFirst": "Select a detail link column first.",
+    "noValidDetailUrls": "No valid detail URLs found in preview rows.",
+    "samplingDetailPage": "Sampling detail page {{current}}/{{total}}...",
+    "suggestDetailFieldsFailed": "Failed to suggest detail fields",
+    "noDetailFieldsDetected": "No detail fields detected from sampled pages.",
+    "detailColumnsReady": "Detail columns ready ({{count}}). Review in Advanced options, then press Start.",
+    "targetTabClosedSampling": "Target tab closed while sampling detail pages.",
+    "detailSamplingFailed": "Detail sampling failed: {{error}}",
+    "generateDetailColumnsFirst": "Generate detail columns before starting Details mode.",
+    "noSessionForLogs": "No scrape session found for logs.",
+    "logsDownloaded": "Downloaded {{count}} log entries.",
+    "logsDownloadedEmpty": "Downloaded log file (0 entries). Enable detailed logging before a run to capture logs.",
+    "logsDownloadFailed": "Could not download logs: {{error}}"
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",
@@ -301,6 +324,7 @@
     "scrollFailed": "Could not scroll: {{error}}"
   },
   "common": {
-    "close": "Close"
+    "close": "Close",
+    "resizePanel": "Resize panel"
   }
 }

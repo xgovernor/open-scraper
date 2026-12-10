@@ -118,7 +118,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
           className="bottom-drawer-resize-handle"
           role="separator"
           aria-orientation="horizontal"
-          aria-label="Resize panel"
+          aria-label={t('common.resizePanel')}
           onPointerDown={handleResizeStart}
         >
           <span className="sheet-resize-grip" />

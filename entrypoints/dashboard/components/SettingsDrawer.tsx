@@ -249,10 +249,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   type="button"
                   className="btn btn-sm btn-secondary"
                   onClick={() => {
-                    setLogsStatus('Downloading...');
+                    setLogsStatus(t('settings.logsDownloading'));
                     void onDownloadLogs()
                       .then((msg) => setLogsStatus(msg))
-                      .catch(() => setLogsStatus('Download failed.'));
+                      .catch(() => setLogsStatus(t('settings.logsDownloadFailed')));
                   }}
                 >
                   {t('settings.downloadLogs')}
