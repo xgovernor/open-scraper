@@ -99,18 +99,14 @@ export const Landing: React.FC = () => {
     <div className="shell">
       <header className="topbar">
         <div className="brand">
-          <svg
+          <img
             className="brand-mark"
-            width="18"
-            height="18"
-            viewBox="0 0 20 20"
-            fill="none"
+            src="/icon/48.png"
+            width={22}
+            height={22}
+            alt=""
             aria-hidden="true"
-          >
-            <rect x="2" y="2" width="16" height="16" rx="3.5" stroke="currentColor" strokeWidth="1.75" />
-            <line x1="2.75" y1="7.5" x2="17.25" y2="7.5" stroke="currentColor" strokeWidth="1.5" />
-            <line x1="8" y1="7.5" x2="8" y2="17.25" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
+          />
           <span className="brand-name">OpenScrape</span>
         </div>
 
@@ -159,9 +155,7 @@ export const Landing: React.FC = () => {
 
               {/* Pinned OpenScrape icon highlight */}
               <rect x="220" y="10" width="26" height="26" rx="6" className="svg-accent-soft" />
-              <rect x="226" y="16" width="14" height="14" rx="2.5" className="svg-accent-stroke" strokeWidth="1.6" />
-              <line x1="226.5" y1="20.8" x2="239.5" y2="20.8" className="svg-accent-stroke" strokeWidth="1.4" />
-              <line x1="231.5" y1="20.8" x2="231.5" y2="29.5" className="svg-accent-stroke" strokeWidth="1.4" />
+              <image href="/icon/32.png" x="225" y="15" width="16" height="16" />
 
               {/* Extensions puzzle icon */}
               <rect x="254" y="10" width="26" height="26" rx="6" className="svg-subtle" />
@@ -187,9 +181,7 @@ export const Landing: React.FC = () => {
 
               {/* OpenScrape row in menu */}
               <rect x="125" y="96" width="170" height="34" rx="6" className="svg-accent-soft" />
-              <rect x="134" y="106" width="14" height="14" rx="2.5" className="svg-accent-stroke" strokeWidth="1.5" />
-              <line x1="134.5" y1="110.8" x2="147.5" y2="110.8" className="svg-accent-stroke" strokeWidth="1.3" />
-              <line x1="139.5" y1="110.8" x2="139.5" y2="119.5" className="svg-accent-stroke" strokeWidth="1.3" />
+              <image href="/icon/32.png" x="133" y="105" width="16" height="16" />
               <text x="157" y="117" className="svg-ink-text">OpenScrape</text>
 
               {/* Pin icon */}

@@ -27,6 +27,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <nav className="navbar" aria-label={t('app.name')}>
       <div className="navbar-brand">
+        <img
+          src="/icon/32.png"
+          alt=""
+          width={18}
+          height={18}
+          className="navbar-logo"
+          aria-hidden="true"
+        />
         <span className="eyebrow">{t('app.name')}</span>
         <span className="navbar-url" title={activeTab?.url ?? ''}>
           {pageUrl}

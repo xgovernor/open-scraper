@@ -1,16 +1,73 @@
 import { defineConfig } from 'wxt';
 
+const EXTENSION_ICONS = {
+  16: 'icon/16.png',
+  32: 'icon/32.png',
+  48: 'icon/48.png',
+  96: 'icon/96.png',
+  128: 'icon/128.png'
+};
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
-  manifest: {
+  manifestVersion: 3,
+  manifest: ({ browser }) => ({
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
     default_locale: 'en',
     incognito: 'spanning',
+    icons: EXTENSION_ICONS,
     permissions: ['storage', 'tabs', 'scripting', 'declarativeNetRequest', 'webNavigation'],
     host_permissions: ['http://*/*', 'https://*/*'],
     action: {
-      default_title: '__MSG_actionTitle__'
-    }
+      default_title: '__MSG_actionTitle__',
+      default_icon: {
+        16: 'icon/16.png',
+        32: 'icon/32.png',
+        48: 'icon/48.png',
+        128: 'icon/128.png'
+      }
+    },
+    ...(browser === 'chrome'
+      ? {
+          minimum_chrome_version: '114'
+        }
+      : {}),
+    ...(browser === 'firefox'
+      ? {
+          browser_specific_settings: {
+            gecko: {
+              id: 'openscrape@openscrape.dev',
+              strict_min_version: '115.0',
+              data_collection_permissions: {
+                required: ['none']
+              }
+            }
+          }
+        }
+      : {})
+  }),
+  vite: ({ mode }) => ({
+    build: {
+      sourcemap: mode === 'development' ? 'inline' : false,
+      target: 'es2022',
+      minify: 'esbuild',
+      chunkSizeWarningLimit: 1800
+    },
+    esbuild: mode === 'production' ? { drop: ['debugger'] } : undefined
+  }),
+  zip: {
+    name: 'openscrape',
+    artifactTemplate: '{{name}}-{{packageVersion}}-{{browser}}.zip',
+    sourcesTemplate: '{{name}}-{{packageVersion}}-sources.zip',
+    excludeSources: [
+      '.aistudio/**',
+      '.scratch/**',
+      '.agents/**',
+      'docs/**',
+      '*.zip',
+      '*.log'
+    ]
   }
 });
+
