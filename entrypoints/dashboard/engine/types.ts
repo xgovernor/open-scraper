@@ -24,6 +24,7 @@ export interface AdvancedSettings {
   timeoutMs: number;
   maxRetries: number;
   maxPages: number;
+  concurrency: number;
   dedupeKeyFieldId: string;
   detailUrlFieldId: string;
   detailSampleCount: number;
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS: AdvancedSettings = {
   timeoutMs: 15000,
   maxRetries: 3,
   maxPages: 5000,
+  concurrency: 1,
   dedupeKeyFieldId: '',
   detailUrlFieldId: '',
   detailSampleCount: 5

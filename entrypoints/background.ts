@@ -2,6 +2,7 @@ import { isContentPong, isPickerResultMessage } from '../shared/protocol';
 import type {
   BackgroundToContentMessage,
   ContentPickerResultMessage,
+  DashboardAssetBlockingResponse,
   DashboardAutoInspectResponse,
   DashboardCheckIncognitoResponse,
   DashboardCloseTabResponse,
@@ -110,32 +111,129 @@ async function getActiveTab(): Promise<TargetTab | null> {
   return tabToTarget(candidates[0]);
 }
 
-async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<void> {
-  const tab = await browser.tabs.get(tabId).catch(() => null);
-  if (!tab) throw new Error(`No tab with id: ${tabId}`);
-  if (tab.status === 'complete') return;
+const ASSET_BLOCK_RULE_BASE = 100000;
+const HEAVY_ASSET_RESOURCE_TYPES = ['image', 'font', 'media', 'ping'] as const;
+const blockedAssetTabIds = new Set<number>();
+
+function assetBlockRuleId(tabId: number): number {
+  return ASSET_BLOCK_RULE_BASE + (Math.abs(Math.floor(tabId)) % 500000);
+}
+
+async function setTabAssetBlocking(tabId: number, enabled: boolean): Promise<boolean> {
+  const dnr = (browser as any).declarativeNetRequest;
+  if (!dnr?.updateSessionRules) return false;
+  const ruleId = assetBlockRuleId(tabId);
+  try {
+    if (enabled) {
+      await dnr.updateSessionRules({
+        removeRuleIds: [ruleId],
+        addRules: [
+          {
+            id: ruleId,
+            priority: 100,
+            action: { type: 'block' },
+            condition: {
+              tabIds: [tabId],
+              resourceTypes: [...HEAVY_ASSET_RESOURCE_TYPES]
+            }
+          }
+        ]
+      });
+      blockedAssetTabIds.add(tabId);
+      return true;
+    }
+    await dnr.updateSessionRules({ removeRuleIds: [ruleId] });
+    blockedAssetTabIds.delete(tabId);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function clearAllAssetBlocking(): Promise<void> {
+  const dnr = (browser as any).declarativeNetRequest;
+  if (!dnr?.updateSessionRules) return;
+  try {
+    const ruleIds = new Set<number>();
+    for (const tabId of blockedAssetTabIds) {
+      ruleIds.add(assetBlockRuleId(tabId));
+    }
+    if (dnr.getSessionRules) {
+      const existing = (await dnr.getSessionRules()) as Array<{ id: number }>;
+      for (const rule of existing || []) {
+        if (typeof rule.id === 'number' && rule.id >= ASSET_BLOCK_RULE_BASE) {
+          ruleIds.add(rule.id);
+        }
+      }
+    }
+    if (ruleIds.size > 0) {
+      await dnr.updateSessionRules({ removeRuleIds: Array.from(ruleIds) });
+    }
+    blockedAssetTabIds.clear();
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+async function waitForTabReady(
+  tabId: number,
+  timeoutMs = 30000,
+  waitUntil: 'domcontentloaded' | 'complete' = 'domcontentloaded',
+  triggerAction?: () => Promise<unknown>
+): Promise<void> {
+  if (!triggerAction) {
+    const tab = await browser.tabs.get(tabId).catch(() => null);
+    if (!tab) throw new Error(`No tab with id: ${tabId}`);
+    if (tab.status === 'complete') return;
+  }
+
+  const webNav = (browser as any).webNavigation;
+  const listenDcl = waitUntil === 'domcontentloaded' && Boolean(webNav?.onDOMContentLoaded);
+
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
     const cleanup = () => {
       clearTimeout(timeout);
-      browser.tabs.onUpdated.removeListener(listener);
+      browser.tabs.onUpdated.removeListener(updatedListener);
       browser.tabs.onRemoved.removeListener(removedListener);
+      if (listenDcl) {
+        webNav.onDOMContentLoaded.removeListener(dclListener);
+      }
+    };
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else resolve();
     };
     const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error(`Timed out waiting for tab ${tabId} to finish loading`));
+      done(new Error(`Timed out waiting for tab ${tabId} to finish loading`));
     }, timeoutMs);
-    const listener = (id: number, info: { status?: string }) => {
+    const updatedListener = (id: number, info: { status?: string }) => {
       if (id !== tabId || info.status !== 'complete') return;
-      cleanup();
-      resolve();
+      done();
+    };
+    const dclListener = (details: { tabId?: number; frameId?: number }) => {
+      if (details.tabId !== tabId || details.frameId !== 0) return;
+      done();
     };
     const removedListener = (id: number) => {
       if (id !== tabId) return;
-      cleanup();
-      reject(new Error(`No tab with id: ${tabId}`));
+      done(new Error(`No tab with id: ${tabId}`));
     };
-    browser.tabs.onUpdated.addListener(listener);
+
+    browser.tabs.onUpdated.addListener(updatedListener);
     browser.tabs.onRemoved.addListener(removedListener);
+    if (listenDcl) {
+      webNav.onDOMContentLoaded.addListener(dclListener);
+    }
+
+    if (triggerAction) {
+      void triggerAction().catch((error) => {
+        done(error instanceof Error ? error : new Error(toErrorMessage(error)));
+      });
+    }
   });
 }
 
@@ -337,6 +435,7 @@ async function clickNextInTab(
   let navigationCompleted = false;
 
   let tabClosed = false;
+  const webNav = (browser as any).webNavigation;
   const navListener = (id: number, info: { status?: string; url?: string }) => {
     if (id !== tabId) return;
     if (info.status === 'loading' || (info.url && info.url !== beforeTab.url)) {
@@ -347,12 +446,20 @@ async function clickNextInTab(
       navigationCompleted = true;
     }
   };
+  const dclListener = (details: { tabId?: number; frameId?: number }) => {
+    if (details.tabId !== tabId || details.frameId !== 0) return;
+    navigationObserved = true;
+    navigationCompleted = true;
+  };
   const removedListener = (id: number) => {
     if (id !== tabId) return;
     tabClosed = true;
   };
   browser.tabs.onUpdated.addListener(navListener);
   browser.tabs.onRemoved.addListener(removedListener);
+  if (webNav?.onDOMContentLoaded) {
+    webNav.onDOMContentLoaded.addListener(dclListener);
+  }
 
   try {
     try {
@@ -378,10 +485,10 @@ async function clickNextInTab(
     }
 
     // Give browser a moment to begin navigation if click triggered an <a href> or form submit
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 150));
 
     if (navigationObserved) {
-      if (!navigationCompleted) await waitForTabComplete(tabId, timeoutMs);
+      if (!navigationCompleted) await waitForTabReady(tabId, timeoutMs, 'domcontentloaded');
       const afterTab = await browser.tabs.get(tabId);
       return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
     }
@@ -390,7 +497,7 @@ async function clickNextInTab(
     while (Date.now() - started < timeoutMs) {
       if (tabClosed) throw new Error(`No tab with id: ${tabId}`);
       if (navigationObserved) {
-        if (!navigationCompleted) await waitForTabComplete(tabId, timeoutMs);
+        if (!navigationCompleted) await waitForTabReady(tabId, timeoutMs, 'domcontentloaded');
         const afterTab = await browser.tabs.get(tabId);
         return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
       }
@@ -398,7 +505,7 @@ async function clickNextInTab(
         const currentTab = await browser.tabs.get(tabId);
         if (currentTab.status === 'loading' || (currentTab.url && currentTab.url !== before.url)) {
           navigationObserved = true;
-          await waitForTabComplete(tabId, timeoutMs);
+          await waitForTabReady(tabId, timeoutMs, 'domcontentloaded');
           const afterTab = await browser.tabs.get(tabId);
           return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
         }
@@ -413,18 +520,21 @@ async function clickNextInTab(
         const msg = toErrorMessage(error);
         if (tabClosed || isTabGoneMessage(msg)) throw new Error(`No tab with id: ${tabId}`);
         if (navigationObserved || isChannelClosedError(msg)) {
-          await waitForTabComplete(tabId, timeoutMs);
+          await waitForTabReady(tabId, timeoutMs, 'domcontentloaded');
           const afterTab = await browser.tabs.get(tabId);
           return { ok: true, value: { changed: true, url: afterTab.url || before.url } };
         }
       }
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 180));
     }
 
     return { ok: true, value: { changed: false, url: before.url } };
   } finally {
     browser.tabs.onUpdated.removeListener(navListener);
     browser.tabs.onRemoved.removeListener(removedListener);
+    if (webNav?.onDOMContentLoaded) {
+      webNav.onDOMContentLoaded.removeListener(dclListener);
+    }
   }
 }
 
@@ -437,7 +547,10 @@ async function checkIncognitoAccess(): Promise<DashboardCheckIncognitoResponse> 
   }
 }
 
-async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
+async function openSandboxTab(
+  url: string,
+  opts?: { waitUntil?: 'domcontentloaded' | 'complete'; blockAssets?: boolean }
+): Promise<DashboardOpenTabResponse> {
   if (!isSupportedPageUrl(url)) {
     return { ok: false, error: 'Only http/https URLs are supported.' };
   }
@@ -448,8 +561,9 @@ async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
       error: await bgT('background.allowIncognito')
     };
   }
+  const waitUntil = opts?.waitUntil ?? 'domcontentloaded';
   const win = await browser.windows.create({
-    url,
+    url: opts?.blockAssets ? 'about:blank' : url,
     incognito: true,
     focused: false
   });
@@ -461,7 +575,12 @@ async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
   if (!tab || typeof tab.id !== 'number') {
     return { ok: false, error: await bgT('background.couldNotOpenIncognito') };
   }
-  await waitForTabComplete(tab.id);
+  if (opts?.blockAssets) {
+    await setTabAssetBlocking(tab.id, true);
+    await waitForTabReady(tab.id, 30000, waitUntil, () => browser.tabs.update(tab!.id!, { url }));
+  } else {
+    await waitForTabReady(tab.id, 30000, waitUntil);
+  }
   const updated = await browser.tabs.get(tab.id);
   const target = tabToTarget(updated);
   if (!target) return { ok: false, error: await bgT('background.incognitoTabUnavailable') };
@@ -469,16 +588,23 @@ async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
 }
 
 async function closeTabSafely(tabId: number): Promise<DashboardCloseTabResponse> {
+  await setTabAssetBlocking(tabId, false).catch(() => {});
   await browser.tabs.remove(tabId).catch(() => {});
   return { ok: true, value: { closed: true } };
 }
 
-async function navigateTab(tabId: number, url: string): Promise<DashboardNavigateTabResponse> {
+async function navigateTab(
+  tabId: number,
+  url: string,
+  opts?: { active?: boolean; waitUntil?: 'domcontentloaded' | 'complete' }
+): Promise<DashboardNavigateTabResponse> {
   if (!isSupportedPageUrl(url)) {
     return { ok: false, error: 'Only http/https URLs are supported.' };
   }
-  await browser.tabs.update(tabId, { url, active: true });
-  await waitForTabComplete(tabId);
+  const waitUntil = opts?.waitUntil ?? 'domcontentloaded';
+  const updateProps: { url: string; active?: boolean } = { url };
+  if (opts?.active !== undefined) updateProps.active = opts.active;
+  await waitForTabReady(tabId, 30000, waitUntil, () => browser.tabs.update(tabId, updateProps));
   const tab = await browser.tabs.get(tabId);
   const target = tabToTarget(tab);
   if (!target) return { ok: false, error: await bgT('background.targetTabUnavailable') };
@@ -493,6 +619,10 @@ export default defineBackground(() => {
 
   browser.action.onClicked.addListener(() => {
     void openOrFocusDashboard();
+  });
+
+  browser.tabs.onRemoved.addListener((tabId) => {
+    void setTabAssetBlocking(tabId, false);
   });
 
   browser.runtime.onMessage.addListener((message: DashboardToBackgroundMessage, sender) => {
@@ -518,17 +648,33 @@ export default defineBackground(() => {
             if (!isSupportedPageUrl(message.url)) {
               return { ok: false, error: 'Only http/https URLs are supported.' };
             }
-            const tab = await browser.tabs.create({ url: message.url });
-            if (typeof tab.id === 'number') await waitForTabComplete(tab.id);
+            const active = message.active ?? true;
+            const waitUntil = message.waitUntil ?? 'domcontentloaded';
+            if (message.blockAssets) {
+              const tab = await browser.tabs.create({ url: 'about:blank', active });
+              if (typeof tab.id !== 'number') return { ok: false, error: await bgT('background.missingTabId') };
+              await setTabAssetBlocking(tab.id, true);
+              await waitForTabReady(tab.id, 30000, waitUntil, () => browser.tabs.update(tab.id!, { url: message.url }));
+              const updated = await browser.tabs.get(tab.id);
+              const target = tabToTarget(updated);
+              if (!target) return { ok: false, error: await bgT('background.missingTabId') };
+              return { ok: true, value: { tab: target } };
+            }
+            const tab = await browser.tabs.create({ url: message.url, active });
+            if (typeof tab.id === 'number') await waitForTabReady(tab.id, 30000, waitUntil);
             const updated = typeof tab.id === 'number' ? await browser.tabs.get(tab.id) : tab;
             const target = tabToTarget(updated);
             if (!target) return { ok: false, error: await bgT('background.missingTabId') };
             return { ok: true, value: { tab: target } };
           } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
-      case 'DASHBOARD_NAVIGATE_TAB':
-        if (!isFiniteNumber((message as any).tabId) || typeof (message as any).url !== 'string') return { ok: false, error: 'Invalid payload' } as DashboardNavigateTabResponse;
-        return navigateTab((message as any).tabId, (message as any).url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
+      case 'DASHBOARD_NAVIGATE_TAB': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || typeof m.url !== 'string') return { ok: false, error: 'Invalid payload' } as DashboardNavigateTabResponse;
+        const waitUntil = m.waitUntil === 'complete' ? 'complete' : 'domcontentloaded';
+        const active = typeof m.active === 'boolean' ? m.active : undefined;
+        return navigateTab(m.tabId, m.url, { active, waitUntil }).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
+      }
       case 'DASHBOARD_AUTO_INSPECT': {
         if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' } as DashboardAutoInspectResponse;
         const maxRows = (message as any).maxRows;
@@ -576,7 +722,9 @@ export default defineBackground(() => {
           type: 'CONTENT_EXTRACT_PAGE',
           itemSelector: m.itemSelector,
           itemDna: m.itemDna,
-          fields: m.fields
+          fields: m.fields,
+          waitForItems: typeof m.waitForItems === 'boolean' ? m.waitForItems : undefined,
+          waitTimeoutMs: isFiniteNumber(m.waitTimeoutMs) ? m.waitTimeoutMs : undefined
         }).catch(async (error) => ({ ok: false, error: await bgT('background.extractFailed', { error: toErrorMessage(error) }) } as DashboardExtractPageResponse));
       }
       case 'DASHBOARD_SUGGEST_DETAIL_FIELDS': {
@@ -640,12 +788,30 @@ export default defineBackground(() => {
         return saveSettings((message as any).settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
       case 'DASHBOARD_CHECK_INCOGNITO':
         return checkIncognitoAccess();
-      case 'DASHBOARD_OPEN_SANDBOX_TAB':
-        if (!isStr((message as any).url)) return { ok: false, error: 'Invalid url' } as DashboardOpenTabResponse;
-        return openSandboxTab((message as any).url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardOpenTabResponse));
+      case 'DASHBOARD_OPEN_SANDBOX_TAB': {
+        const m = message as any;
+        if (!isStr(m.url)) return { ok: false, error: 'Invalid url' } as DashboardOpenTabResponse;
+        return openSandboxTab(m.url, {
+          waitUntil: m.waitUntil === 'complete' ? 'complete' : 'domcontentloaded',
+          blockAssets: Boolean(m.blockAssets)
+        }).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardOpenTabResponse));
+      }
       case 'DASHBOARD_CLOSE_TAB':
         if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
         return closeTabSafely((message as any).tabId);
+      case 'DASHBOARD_SET_ASSET_BLOCKING': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || typeof m.enabled !== 'boolean') {
+          return { ok: false, error: 'Invalid payload' } as DashboardAssetBlockingResponse;
+        }
+        return setTabAssetBlocking(m.tabId, m.enabled)
+          .then((active): DashboardAssetBlockingResponse => ({ ok: true, value: { active } }))
+          .catch((error): DashboardAssetBlockingResponse => ({ ok: false, error: toErrorMessage(error) }));
+      }
+      case 'DASHBOARD_CLEAR_ASSET_BLOCKING':
+        return clearAllAssetBlocking()
+          .then((): DashboardAssetBlockingResponse => ({ ok: true, value: { active: false } }))
+          .catch((error): DashboardAssetBlockingResponse => ({ ok: false, error: toErrorMessage(error) }));
       case 'DASHBOARD_OPEN_EXTENSION_SETTINGS':
         return browser.tabs
           .create({ url: `chrome://extensions/?id=${browser.runtime.id}` })

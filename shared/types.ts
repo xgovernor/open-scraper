@@ -113,6 +113,7 @@ export interface CrawlConfig {
   maxRetries: number;
   maxPages: number;
   maxScrollsPerPage: number;
+  concurrency?: number;
 }
 
 export interface DetailConfig {
@@ -209,6 +210,9 @@ export interface ExtensionSettings {
   defaultJitterMs: number;
   defaultTimeoutMs: number;
   defaultMaxRetries: number;
+  defaultConcurrency: number;
+  blockHeavyAssets: boolean;
+  enableFastFetch: boolean;
   stopOnBlock: boolean;
   sandboxIncognito: boolean;
   detailedLogging: boolean;
@@ -230,6 +234,9 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   defaultJitterMs: 400,
   defaultTimeoutMs: 15000,
   defaultMaxRetries: 3,
+  defaultConcurrency: 1,
+  blockHeavyAssets: true,
+  enableFastFetch: true,
   stopOnBlock: true,
   sandboxIncognito: false,
   detailedLogging: false,

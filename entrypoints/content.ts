@@ -420,27 +420,47 @@ export default defineContentScript({
         }
       }
       if (message?.type === 'CONTENT_EXTRACT_PAGE') {
-        try {
-          const { rows } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
-          const blocked = detectBlockedReason(document, rows.length);
-          const response: ContentExtractPageResponse = {
-            ok: true,
-            value: {
-              blocked,
-              extraction: { url: location.href, title: document.title || location.href, rows }
+        return (async (): Promise<ContentExtractPageResponse> => {
+          try {
+            if (message.waitForItems) {
+              await waitForDomStability(document, {
+                maxWaitMs: Math.min(3000, message.waitTimeoutMs ?? 2500),
+                quietMs: 250,
+                initialStaticQuietMs: 120,
+                readySettleMs: 80,
+                isReady: () => {
+                  const snap = extractRows(document, message.itemSelector, message.fields, message.itemDna);
+                  if (snap.rows.length > 0) return true;
+                  return Boolean(detectBlockedReason(document, 0));
+                }
+              });
             }
-          };
-          return Promise.resolve(response);
-        } catch (error) {
-          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies ContentExtractPageResponse);
-        }
+            const { rows } = extractRows(document, message.itemSelector, message.fields, message.itemDna);
+            const blocked = detectBlockedReason(document, rows.length);
+            return {
+              ok: true,
+              value: {
+                blocked,
+                extraction: { url: location.href, title: document.title || location.href, rows }
+              }
+            };
+          } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          }
+        })();
       }
       if (message?.type === 'CONTENT_SUGGEST_DETAIL_FIELDS') {
         return (async () => {
           try {
             if (message.waitForStability !== false) {
               await waitForDomStability(document, {
-                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000)
+                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000),
+                readySettleMs: 140,
+                isReady: () => {
+                  const previewFields = suggestDetailFields(document, 8);
+                  if (hasSubstantialDetailFields(previewFields)) return true;
+                  return Boolean(detectDetailBlockedReason(document, false));
+                }
               });
             }
             const fields = suggestDetailFields(document, message.maxFields ?? 24);
@@ -458,8 +478,19 @@ export default defineContentScript({
         return (async () => {
           try {
             if (message.waitForStability !== false) {
+              const targetCount = Math.min(2, Math.max(1, Math.ceil(message.fields.length * 0.5)));
               await waitForDomStability(document, {
-                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000)
+                maxWaitMs: Math.min(4000, message.stabilityTimeoutMs ?? 3000),
+                readySettleMs: 100,
+                isReady: () => {
+                  const probe = extractDetailRecord(document, message.fields);
+                  let populated = 0;
+                  for (const field of message.fields) {
+                    if (String(probe[field.id] ?? '').trim().length > 0) populated++;
+                  }
+                  if (populated >= targetCount) return true;
+                  return Boolean(detectDetailBlockedReason(document, populated > 0));
+                }
               });
             }
             const row = extractDetailRecord(document, message.fields);

@@ -211,7 +211,8 @@ export function useScraperEngine() {
               delayMs: 'defaultDelayMs' in patch ? next.defaultDelayMs : cur.delayMs,
               jitterMs: 'defaultJitterMs' in patch ? next.defaultJitterMs : cur.jitterMs,
               timeoutMs: 'defaultTimeoutMs' in patch ? next.defaultTimeoutMs : cur.timeoutMs,
-              maxRetries: 'defaultMaxRetries' in patch ? next.defaultMaxRetries : cur.maxRetries
+              maxRetries: 'defaultMaxRetries' in patch ? next.defaultMaxRetries : cur.maxRetries,
+              concurrency: 'defaultConcurrency' in patch ? next.defaultConcurrency : cur.concurrency
             };
             settingsRef.current = updated;
             return updated;
@@ -237,7 +238,8 @@ export function useScraperEngine() {
           delayMs: next.defaultDelayMs,
           jitterMs: next.defaultJitterMs,
           timeoutMs: next.defaultTimeoutMs,
-          maxRetries: next.defaultMaxRetries
+          maxRetries: next.defaultMaxRetries,
+          concurrency: next.defaultConcurrency
         };
         settingsRef.current = updated;
         return updated;
@@ -566,7 +568,8 @@ export function useScraperEngine() {
               delayMs: loaded.defaultDelayMs,
               jitterMs: loaded.defaultJitterMs,
               timeoutMs: loaded.defaultTimeoutMs,
-              maxRetries: loaded.defaultMaxRetries
+              maxRetries: loaded.defaultMaxRetries,
+              concurrency: loaded.defaultConcurrency ?? 1
             };
             settingsRef.current = next;
             return next;
@@ -1110,7 +1113,8 @@ export function useScraperEngine() {
         timeoutMs: Math.max(1000, Number(cfg.timeoutMs || 15000)),
         maxRetries: Math.max(0, Number(cfg.maxRetries || 0)),
         maxPages: selectedMode === 'single-page' ? 1 : Math.max(1, Number(cfg.maxPages || 1)),
-        maxScrollsPerPage: Math.max(1, Number(cfg.maxPages || 1))
+        maxScrollsPerPage: Math.max(1, Number(cfg.maxPages || 1)),
+        concurrency: Math.max(1, Math.min(5, Math.floor(Number(cfg.concurrency || 1))))
       }
     };
     if (mode === 'url-range' && !config.urlTemplate) {
@@ -1421,7 +1425,9 @@ export function useScraperEngine() {
           const sandboxUrl = session.currentUrl || session.config.startUrl;
           const sandboxRes = (await browser.runtime.sendMessage({
             type: 'DASHBOARD_OPEN_SANDBOX_TAB',
-            url: sandboxUrl
+            url: sandboxUrl,
+            waitUntil: 'domcontentloaded',
+            blockAssets: extensionSettingsRef.current.blockHeavyAssets !== false
           })) as DashboardOpenTabResponse;
           if (!sandboxRes.ok) {
             setConn('error', (tr) => tr('connection.incognitoDisabled'));
@@ -1540,6 +1546,7 @@ export function useScraperEngine() {
             await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current }).catch(() => {});
             sandboxTabIdRef.current = null;
           }
+          await browser.runtime.sendMessage({ type: 'DASHBOARD_CLEAR_ASSET_BLOCKING' }).catch(() => {});
           runTabIdRef.current = null;
           activeRunSessionIdRef.current = null;
           runLoopRef.current = null;

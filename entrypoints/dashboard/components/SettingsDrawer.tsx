@@ -161,7 +161,38 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     onChange={(e) => onUpdate({ defaultMaxRetries: Math.max(0, Number(e.target.value || 0)) })}
                   />
                 </label>
+                <label className="setting-field">
+                  <span>{t('settings.defaultConcurrency')}</span>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={settings.defaultConcurrency ?? 1}
+                    onChange={(e) =>
+                      onUpdate({
+                        defaultConcurrency: Math.max(1, Math.min(5, Math.floor(Number(e.target.value || 1))))
+                      })
+                    }
+                  />
+                </label>
               </div>
+              <label className="setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.blockHeavyAssets !== false}
+                  onChange={(e) => onUpdate({ blockHeavyAssets: e.target.checked })}
+                />
+                <span>{t('settings.blockHeavyAssets')}</span>
+              </label>
+              <label className="setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.enableFastFetch !== false}
+                  onChange={(e) => onUpdate({ enableFastFetch: e.target.checked })}
+                />
+                <span>{t('settings.enableFastFetch')}</span>
+              </label>
               <label className="setting-check">
                 <input
                   type="checkbox"

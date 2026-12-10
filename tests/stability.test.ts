@@ -72,4 +72,58 @@ describe('waitForDomStability', () => {
       clearInterval(interval);
     }
   });
+
+  it('resolves immediately with readyEarly when target data is already present', async () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><main><h1>Widget Pro</h1><span class="price">$49</span></main></body></html>',
+      'text/html'
+    );
+    const result = await waitForDomStability(doc, {
+      maxWaitMs: 2000,
+      quietMs: 500,
+      readySettleMs: 30,
+      isReady: () => Boolean(doc.querySelector('.price')?.textContent?.trim())
+    });
+    expect(result.settled).toBe(true);
+    expect(result.readyEarly).toBe(true);
+    expect(result.mutations).toBe(0);
+    expect(result.waitedMs).toBeLessThan(250);
+  });
+
+  it('exits early once isReady becomes true even while unrelated mutations keep firing', async () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><div id="ad-ticker">0</div><main id="content"></main></body></html>',
+      'text/html'
+    );
+    const ticker = doc.getElementById('ad-ticker')!;
+    const content = doc.getElementById('content')!;
+    let tick = 0;
+    const interval = setInterval(() => {
+      ticker.textContent = String(++tick);
+    }, 20);
+
+    setTimeout(() => {
+      const price = doc.createElement('span');
+      price.className = 'price';
+      price.textContent = '$129';
+      content.appendChild(price);
+    }, 60);
+
+    try {
+      const result = await waitForDomStability(doc, {
+        maxWaitMs: 1500,
+        quietMs: 400,
+        readySettleMs: 40,
+        checkThrottleMs: 25,
+        isReady: () => Boolean(doc.querySelector('.price')?.textContent?.trim())
+      });
+      expect(result.settled).toBe(true);
+      expect(result.readyEarly).toBe(true);
+      expect(doc.querySelector('.price')?.textContent).toBe('$129');
+      expect(result.waitedMs).toBeLessThan(600);
+    } finally {
+      clearInterval(interval);
+    }
+  });
 });
+

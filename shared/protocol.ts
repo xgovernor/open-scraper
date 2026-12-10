@@ -5,15 +5,15 @@ export const PROTOCOL_VERSION = 1;
 export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_GET_ACTIVE_TAB' }
   | { type: 'DASHBOARD_PING_TAB'; tabId: number }
-  | { type: 'DASHBOARD_OPEN_TAB'; url: string }
-  | { type: 'DASHBOARD_NAVIGATE_TAB'; tabId: number; url: string }
+  | { type: 'DASHBOARD_OPEN_TAB'; url: string; active?: boolean; waitUntil?: 'domcontentloaded' | 'complete'; blockAssets?: boolean }
+  | { type: 'DASHBOARD_NAVIGATE_TAB'; tabId: number; url: string; active?: boolean; waitUntil?: 'domcontentloaded' | 'complete' }
   | { type: 'DASHBOARD_AUTO_INSPECT'; tabId: number; maxRows?: number; highlight?: boolean; detectNext?: boolean }
   | { type: 'DASHBOARD_HIGHLIGHT_SELECTOR'; tabId: number; itemSelector: string }
   | { type: 'DASHBOARD_START_PICKER'; tabId: number }
   | { type: 'DASHBOARD_PICK_NEXT'; tabId: number }
   | { type: 'DASHBOARD_PICK_DETAIL_FIELD'; tabId: number }
   | { type: 'DASHBOARD_PREVIEW_SELECTION'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
-  | { type: 'DASHBOARD_EXTRACT_PAGE'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
+  | { type: 'DASHBOARD_EXTRACT_PAGE'; tabId: number; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; waitForItems?: boolean; waitTimeoutMs?: number }
   | { type: 'DASHBOARD_SUGGEST_DETAIL_FIELDS'; tabId: number; maxFields?: number; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'DASHBOARD_EXTRACT_DETAIL_PAGE'; tabId: number; fields: FieldDef[]; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'DASHBOARD_CLICK_NEXT'; tabId: number; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
@@ -24,8 +24,10 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_GET_SETTINGS' }
   | { type: 'DASHBOARD_SAVE_SETTINGS'; settings: ExtensionSettings }
   | { type: 'DASHBOARD_CHECK_INCOGNITO' }
-  | { type: 'DASHBOARD_OPEN_SANDBOX_TAB'; url: string }
+  | { type: 'DASHBOARD_OPEN_SANDBOX_TAB'; url: string; waitUntil?: 'domcontentloaded' | 'complete'; blockAssets?: boolean }
   | { type: 'DASHBOARD_CLOSE_TAB'; tabId: number }
+  | { type: 'DASHBOARD_SET_ASSET_BLOCKING'; tabId: number; enabled: boolean }
+  | { type: 'DASHBOARD_CLEAR_ASSET_BLOCKING' }
   | { type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' };
 
 export interface NetworkLogEntry {
@@ -51,7 +53,7 @@ export type BackgroundToContentMessage =
   | { type: 'CONTENT_PICK_NEXT'; promptText?: string }
   | { type: 'CONTENT_PICK_DETAIL_FIELD'; promptText?: string }
   | { type: 'CONTENT_PREVIEW_SELECTION'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; maxRows?: number }
-  | { type: 'CONTENT_EXTRACT_PAGE'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[] }
+  | { type: 'CONTENT_EXTRACT_PAGE'; itemSelector: string; itemDna?: ContainerDna; fields: FieldDef[]; waitForItems?: boolean; waitTimeoutMs?: number }
   | { type: 'CONTENT_SUGGEST_DETAIL_FIELDS'; maxFields?: number; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'CONTENT_EXTRACT_DETAIL_PAGE'; fields: FieldDef[]; waitForStability?: boolean; stabilityTimeoutMs?: number }
   | { type: 'CONTENT_PAGE_SNAPSHOT'; itemSelector: string; itemDna?: ContainerDna }
@@ -105,6 +107,7 @@ export type DashboardGetSettingsResponse = Result<{ settings: ExtensionSettings 
 export type DashboardSaveSettingsResponse = Result<{ saved: true }>;
 export type DashboardCheckIncognitoResponse = Result<{ allowed: boolean }>;
 export type DashboardCloseTabResponse = Result<{ closed: true }>;
+export type DashboardAssetBlockingResponse = Result<{ active: boolean }>;
 
 export function isContentPong(value: unknown): value is ContentToBackgroundResponse {
   if (!value || typeof value !== 'object') return false;

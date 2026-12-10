@@ -186,6 +186,28 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
           </label>
 
           <label>
+            {t('hero.advanced.concurrency')}
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={5}
+              disabled={isRunning}
+              value={settings.concurrency}
+              onChange={(e) =>
+                onUpdateSettings({
+                  concurrency: Math.max(1, Math.min(5, toNonNegativeInt(e.target.value, 1)))
+                })
+              }
+              onBlur={() => {
+                if (settings.concurrency < 1 || settings.concurrency > 5) {
+                  onUpdateSettings({ concurrency: Math.max(1, Math.min(5, settings.concurrency || 1)) });
+                }
+              }}
+            />
+          </label>
+
+          <label>
             {t('hero.advanced.dedupeKey')}
             <select
               className="select"
