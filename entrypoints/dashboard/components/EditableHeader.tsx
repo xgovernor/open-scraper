@@ -12,8 +12,16 @@ export interface EditableHeaderParams extends CustomHeaderProps {
 
 export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
   const { t } = useTranslation();
-  const { fieldId, fieldName, displayName, enableSorting, column, progressSort, onRenameColumn, onRemoveColumn } =
-    props;
+  const {
+    fieldId,
+    fieldName,
+    displayName,
+    enableSorting,
+    column,
+    progressSort,
+    onRenameColumn,
+    onRemoveColumn
+  } = props;
   const [value, setValue] = useState<string>(fieldName ?? displayName ?? fieldId);
   const [sortDir, setSortDir] = useState<SortDirection>(column.getSort() ?? null);
 
@@ -48,32 +56,92 @@ export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       />
-      {enableSorting && (
+      <div className="ag-header-actions">
+        {enableSorting && (
+          <button
+            type="button"
+            className={`ag-header-icon-btn${sortDir ? ' active' : ''}`}
+            title={t('grid.headerSortTitle')}
+            aria-label={t('grid.headerSortAria', { name: value })}
+            onClick={(e) => {
+              e.stopPropagation();
+              progressSort(e.shiftKey);
+            }}
+          >
+            {sortDir === 'asc' ? (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5" />
+                <path d="m6 11 6-6 6 6" />
+              </svg>
+            ) : sortDir === 'desc' ? (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14" />
+                <path d="m6 13 6 6 6-6" />
+              </svg>
+            ) : (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m7 15 5 5 5-5" />
+                <path d="m7 9 5-5 5 5" />
+              </svg>
+            )}
+          </button>
+        )}
         <button
           type="button"
-          className={`ag-header-sort-btn${sortDir ? ' active' : ''}`}
-          title={t('grid.headerSortTitle')}
-          aria-label={t('grid.headerSortAria', { name: value })}
+          className="ag-header-icon-btn ag-header-icon-btn-danger"
+          title={t('grid.headerRemoveTitle')}
+          aria-label={t('grid.headerRemoveAria', { name: value })}
           onClick={(e) => {
             e.stopPropagation();
-            progressSort(e.shiftKey);
+            onRemoveColumn(fieldId);
           }}
         >
-          {sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : '↕'}
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
         </button>
-      )}
-      <button
-        type="button"
-        className="col-remove-btn"
-        title={t('grid.headerRemoveTitle')}
-        aria-label={t('grid.headerRemoveAria', { name: value })}
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemoveColumn(fieldId);
-        }}
-      >
-        ×
-      </button>
+      </div>
     </div>
   );
 };

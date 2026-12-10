@@ -87,6 +87,9 @@ export const App: React.FC = () => {
           onExportXlsx={() => void engine.exportXlsx()}
           onExportJsonl={() => void engine.exportJsonl()}
           onCopyAll={() => void engine.copyAll()}
+          onExportSelected={(selected) => engine.exportSelectedRows(selected)}
+          onCopySelected={(selected) => void engine.copySelectedRows(selected)}
+          onDeleteSelected={(indices) => engine.deleteSelectedRows(indices)}
         />
       )}
 

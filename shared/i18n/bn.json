@@ -146,7 +146,14 @@
     "headerRemoveTitle": "কলাম সরান",
     "headerRemoveAria": "{{name}} সরান",
     "defaultColumnName": "কলাম {{index}}",
-    "defaultDetailColumnName": "বিস্তারিত {{index}}"
+    "defaultDetailColumnName": "বিস্তারিত {{index}}",
+    "selectAllAria": "সব সারি নির্বাচন করুন",
+    "selectRowAria": "সারি {{row}} নির্বাচন করুন",
+    "selectedCount": "{{count}}টি নির্বাচিত",
+    "copySelected": "কপি",
+    "exportSelected": "CSV এক্সপোর্ট",
+    "deleteSelected": "মুছুন",
+    "clearSelection": "নির্বাচন বাতিল"
   },
   "settings": {
     "title": "এক্সটেনশন সেটিংস",
@@ -293,6 +300,7 @@
     "exportedJsonl": "JSONL এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "exportedExcel": "Excel (.xlsx) এক্সপোর্ট সম্পন্ন ({{rows}})।",
     "copiedRows": "{{rows}} ক্লিপবোর্ডে কপি করা হয়েছে।",
+    "deletedRows": "{{rows}} মুছে ফেলা হয়েছে।",
     "invalidUrlRange": "অবৈধ URL পরিসীমা",
     "targetTabClosedPaused": "টার্গেট ট্যাব বন্ধ হয়ে গেছে। {{rows}} সেভ রেখে স্ক্র্যাপিং বিরতি দেওয়া হয়েছে।",
     "targetTabClosed": "টার্গেট ট্যাব বন্ধ হয়ে গেছে।",

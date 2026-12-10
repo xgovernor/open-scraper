@@ -38,6 +38,7 @@ import {
 import {
   clearAllData,
   deleteSession,
+  deleteSessionRowsByFingerprints,
   getAllSessions,
   getSessionRows,
   getStorageSummary,
@@ -46,12 +47,14 @@ import {
 import {
   clearAllOpfsExports,
   copyDataToClipboard,
+  copySelectedRowsToClipboard,
   deleteSessionOpfsExports,
   downloadLogsForSession,
   ensureSessionOpfsExports,
   exportCsvData,
   exportJsonlData,
   exportSavedSessionCsv,
+  exportSelectedRowsCsv,
   exportXlsxData,
   rebuildSessionOpfsExports,
   type ExportContext,
@@ -1769,6 +1772,92 @@ export function useScraperEngine() {
   ]);
   const totalCount = showingCollected && activeSession ? activeSession.totals.rowsSaved : currentPreview?.itemCount ?? 0;
   const isPaused = !isRunning && canResumePausedSession(activeSession, currentPreview);
+
+  const exportSelectedRows = useCallback(
+    (selectedRows: ScrapedRow[]) => {
+      const sourceUrl =
+        currentPreviewRef.current?.pageUrl || activeSessionRef.current?.config.startUrl || '';
+      const baseName =
+        activeSessionRef.current?.config.name || activeTabRef.current?.title || 'openscrape';
+      exportSelectedRowsCsv(
+        selectedRows,
+        displayFields,
+        extensionSettingsRef.current,
+        sourceUrl,
+        baseName,
+        setRunMessage
+      );
+    },
+    [displayFields, setRunMessage]
+  );
+
+  const copySelectedRows = useCallback(
+    async (selectedRows: ScrapedRow[]) => {
+      await copySelectedRowsToClipboard(
+        selectedRows,
+        displayFields,
+        extensionSettingsRef.current,
+        setRunMessage
+      );
+    },
+    [displayFields, setRunMessage]
+  );
+
+  const deleteSelectedRows = useCallback(
+    async (selectedIndices: number[]) => {
+      if (isRunning || selectedIndices.length === 0) return;
+      const indexSet = new Set(selectedIndices);
+
+      if (showingCollected && activeSessionRef.current) {
+        const session = activeSessionRef.current;
+        const stored = await getSessionRows(session.id, 500);
+        const fingerprintsToDelete = stored
+          .filter((_, idx) => indexSet.has(idx))
+          .map((r) => r.fingerprint);
+
+        if (fingerprintsToDelete.length > 0) {
+          await deleteSessionRowsByFingerprints(session.id, fingerprintsToDelete);
+          opfsTrackerRef.current.signature = null;
+          const updatedSession: SessionState = {
+            ...session,
+            totals: {
+              ...session.totals,
+              rowsSaved: Math.max(0, session.totals.rowsSaved - fingerprintsToDelete.length)
+            },
+            updatedAt: nowIso()
+          };
+          activeSessionRef.current = updatedSession;
+          setActiveSession(updatedSession);
+          await putSession(updatedSession);
+          const remaining = await getSessionRows(session.id, 500);
+          setSessionRows(remaining.map((r) => r.data));
+          await refreshStorageSummary();
+          setRunMessage((tr) =>
+            tr('messages.deletedRows', { rows: tr('units.row', { count: fingerprintsToDelete.length }) })
+          );
+        }
+        return;
+      }
+
+      const preview = currentPreviewRef.current;
+      if (!preview) return;
+      const nextRows = preview.rows.filter((_, idx) => !indexSet.has(idx));
+      const removedCount = preview.rows.length - nextRows.length;
+      if (removedCount === 0) return;
+      const updatedPreview: SelectionPreview = {
+        ...preview,
+        rows: nextRows,
+        itemCount: Math.max(0, preview.itemCount - removedCount)
+      };
+      currentPreviewRef.current = updatedPreview;
+      setCurrentPreview(updatedPreview);
+      setRunMessage((tr) =>
+        tr('messages.deletedRows', { rows: tr('units.row', { count: removedCount }) })
+      );
+    },
+    [isRunning, refreshStorageSummary, setRunMessage, showingCollected]
+  );
+
   const toggleTheme = useCallback(() => {
     updateExtensionSettings({ theme: extensionSettingsRef.current.theme === 'dark' ? 'light' : 'dark' });
   }, [updateExtensionSettings]);
@@ -1840,6 +1929,9 @@ export function useScraperEngine() {
     exportXlsx,
     exportJsonl,
     copyAll,
+    exportSelectedRows,
+    copySelectedRows,
+    deleteSelectedRows,
     downloadLogs
   };
 }

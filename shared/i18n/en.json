@@ -146,7 +146,14 @@
     "headerRemoveTitle": "Remove column",
     "headerRemoveAria": "Remove {{name}}",
     "defaultColumnName": "Column {{index}}",
-    "defaultDetailColumnName": "Detail {{index}}"
+    "defaultDetailColumnName": "Detail {{index}}",
+    "selectAllAria": "Select all rows",
+    "selectRowAria": "Select row {{row}}",
+    "selectedCount": "{{count}} selected",
+    "copySelected": "Copy",
+    "exportSelected": "Export CSV",
+    "deleteSelected": "Delete",
+    "clearSelection": "Clear selection"
   },
   "settings": {
     "title": "Extension Settings",
@@ -293,6 +300,7 @@
     "exportedJsonl": "Exported JSONL ({{rows}}).",
     "exportedExcel": "Exported Excel (.xlsx) ({{rows}}).",
     "copiedRows": "Copied {{rows}} to clipboard.",
+    "deletedRows": "Deleted {{rows}}.",
     "invalidUrlRange": "Invalid URL range",
     "targetTabClosedPaused": "Target tab was closed. Scraping paused with {{rows}} saved.",
     "targetTabClosed": "Target tab was closed.",

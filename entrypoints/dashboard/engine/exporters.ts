@@ -366,6 +366,57 @@ export async function copyDataToClipboard(ctx: ExportContext): Promise<void> {
   ctx.setRunMessage((tr) => tr('messages.copiedRows', { rows: tr('units.row', { count }) }));
 }
 
+export function exportSelectedRowsCsv(
+  selectedRows: ScrapedRow[],
+  fields: FieldDef[],
+  extensionSettings: ExtensionSettings,
+  sourceUrl: string,
+  baseName: string,
+  setRunMessage: MessageSetter
+): void {
+  if (selectedRows.length === 0 || fields.length === 0) return;
+  const opts = getExportFormatOptions(extensionSettings);
+  const ts = nowIso();
+  const stored: StoredRow[] = selectedRows.map((data, idx) => ({
+    sessionId: 'selected',
+    pageIndex: 1,
+    sourceUrl,
+    fingerprint: String(idx),
+    dedupeKey: null,
+    data,
+    createdAt: ts
+  }));
+  const slug =
+    (baseName || 'openscrape').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'openscrape';
+  downloadBlob(
+    `${slug}-selected.csv`,
+    new Blob([rowsToCsv(stored, fields, true, opts)], { type: 'text/csv;charset=utf-8' })
+  );
+  setRunMessage((tr) => tr('messages.exportedCsv', { rows: tr('units.row', { count: selectedRows.length }) }));
+}
+
+export async function copySelectedRowsToClipboard(
+  selectedRows: ScrapedRow[],
+  fields: FieldDef[],
+  extensionSettings: ExtensionSettings,
+  setRunMessage: MessageSetter
+): Promise<void> {
+  if (selectedRows.length === 0 || fields.length === 0) return;
+  const { emptyValue = '' } = getExportFormatOptions(extensionSettings);
+  const cleanCell = (v: string) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+  const header = fields.map((f) => cleanCell(f.name)).join('\t');
+  const lines = selectedRows.map((row) =>
+    fields
+      .map((f) => {
+        const v = row[f.id];
+        return cleanCell(v === undefined || v === '' ? emptyValue : v);
+      })
+      .join('\t')
+  );
+  await navigator.clipboard.writeText([header, ...lines].join('\n'));
+  setRunMessage((tr) => tr('messages.copiedRows', { rows: tr('units.row', { count: selectedRows.length }) }));
+}
+
 export async function downloadLogsForSession(
   activeSession: SessionState | null,
   setRunMessage: MessageSetter,

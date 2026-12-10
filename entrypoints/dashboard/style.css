@@ -947,8 +947,13 @@ body {
 }
 
 /* Custom AG Grid Editable Column Header & Row Numbers */
-.ag-header-cell.ag-row-num-header .ag-header-cell-label {
-  justify-content: center;
+.ag-header-cell.ag-row-num-header {
+  padding-inline: 0 !important;
+}
+
+.ag-header-cell.ag-row-num-header .ag-header-cell-comp-wrapper {
+  width: 100%;
+  height: 100%;
 }
 
 .ag-row-num-cell {
@@ -957,12 +962,80 @@ body {
   text-align: center;
   font-size: 11px;
   user-select: none;
+  padding-inline: 0 !important;
+}
+
+.ag-row-num-cell .ag-cell-value,
+.ag-row-num-cell .ag-cell-wrapper {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.row-serial-swap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.row-serial-num {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.row-serial-check-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.82);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.row-serial-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.ag-row-num-cell:hover .row-serial-num,
+.ag-row-num-cell:focus-within .row-serial-num,
+.ag-row-num-header:hover .row-serial-num,
+.ag-row-num-header:focus-within .row-serial-num,
+.row-serial-swap.is-selected .row-serial-num {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+
+.ag-row-num-cell:hover .row-serial-check-wrap,
+.ag-row-num-cell:focus-within .row-serial-check-wrap,
+.ag-row-num-header:hover .row-serial-check-wrap,
+.ag-row-num-header:focus-within .row-serial-check-wrap,
+.row-serial-swap.is-selected .row-serial-check-wrap {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
 }
 
 .ag-editable-header {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
   width: 100%;
   min-width: 0;
 }
@@ -992,42 +1065,62 @@ body {
   box-shadow: 0 0 0 2px rgba(31, 122, 77, 0.14);
 }
 
-.ag-header-sort-btn {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1;
-  padding: 3px 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
+.ag-header-actions {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: 10px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--grid-header-bg) 28%,
+    var(--grid-header-bg) 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
 }
 
-.ag-header-sort-btn:hover,
-.ag-header-sort-btn.active {
-  background: var(--surface-softer);
+.ag-header-cell:hover .ag-header-actions,
+.ag-header-cell:focus-within .ag-header-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ag-header-icon-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.ag-header-icon-btn:hover,
+.ag-header-icon-btn.active {
+  background: var(--accent-soft);
   color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
 }
 
-.col-remove-btn {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.col-remove-btn:hover {
+.ag-header-icon-btn-danger:hover {
   background: var(--err-soft);
   color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 30%, var(--line));
 }
 
-/* Trailing Add-Column style button inside AG Grid */
+/* Trailing Add-Column button inside AG Grid (hover-revealed icon) */
 .ag-header-cell.ag-add-col-header {
   padding-inline: 0 !important;
 }
@@ -1043,19 +1136,86 @@ body {
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  opacity: 0.45;
+  transition: background 0.12s, color 0.12s, opacity 0.14s;
+}
+
+.ag-header-cell.ag-add-col-header:hover .ag-add-col-btn,
+.ag-add-col-btn:focus-visible {
+  opacity: 1;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Contextual toolbar actions shown when rows are selected */
+.selection-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  animation: selection-bar-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes selection-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.selection-count-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.selection-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.selection-action-danger {
+  border-color: color-mix(in srgb, var(--err) 35%, var(--line));
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.selection-action-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--err) 18%, var(--card));
+  border-color: var(--err);
+}
+
+.selection-clear-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   transition: background 0.12s, color 0.12s;
 }
 
-.ag-add-col-btn:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
+.selection-clear-btn:hover {
+  background: var(--surface-softer);
+  color: var(--ink);
 }
 
 .ag-add-col-cell {

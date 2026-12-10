@@ -296,6 +296,21 @@ export async function putRows(rows: StoredRow[]): Promise<void> {
   await txDone(tx);
 }
 
+export async function deleteSessionRowsByFingerprints(
+  sessionId: string,
+  fingerprints: string[]
+): Promise<number> {
+  if (fingerprints.length === 0) return 0;
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readwrite');
+  const store = tx.objectStore('rows');
+  for (const fp of fingerprints) {
+    store.delete([sessionId, fp]);
+  }
+  await txDone(tx);
+  return fingerprints.length;
+}
+
 export async function countSessionRows(sessionId: string): Promise<number> {
   const db = await openDb();
   const tx = db.transaction('rows', 'readonly');

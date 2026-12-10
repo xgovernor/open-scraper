@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { AgGridReact } from 'ag-grid-react';
-import { themeQuartz, type ColDef, type GridOptions } from 'ag-grid-community';
+import { AgGridReact, type CustomCellRendererProps, type CustomHeaderProps } from 'ag-grid-react';
+import {
+  themeQuartz,
+  type ColDef,
+  type GridApi,
+  type GridOptions,
+  type GridReadyEvent
+} from 'ag-grid-community';
 import type { FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/types';
 import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
@@ -15,6 +21,7 @@ const excelQuartzLightTheme = themeQuartz.withParams({
   headerBackgroundColor: '#eef3ef',
   oddRowBackgroundColor: '#ffffff',
   rowHoverColor: '#f2f9f4',
+  selectedRowBackgroundColor: '#e4f3ea',
   borderColor: '#cfd8d2',
   rowBorder: { style: 'solid', width: 1, color: '#d7e0da' },
   columnBorder: { style: 'solid', width: 1, color: '#d7e0da' },
@@ -35,6 +42,7 @@ const excelQuartzDarkTheme = themeQuartz.withParams({
   headerTextColor: '#e6efea',
   oddRowBackgroundColor: '#18211d',
   rowHoverColor: '#22302b',
+  selectedRowBackgroundColor: '#1e3a2d',
   borderColor: '#33423c',
   rowBorder: { style: 'solid', width: 1, color: '#33423c' },
   columnBorder: { style: 'solid', width: 1, color: '#33423c' },
@@ -62,8 +70,136 @@ const AddColumnHeader: React.FC<AddColumnHeaderParams> = ({ onAddColumn }) => {
         onAddColumn();
       }}
     >
-      +
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 5v14" />
+        <path d="M5 12h14" />
+      </svg>
     </button>
+  );
+};
+
+interface SerialSelectCellParams extends CustomCellRendererProps<ScrapedRow> {
+  lastSelectedIndexRef: React.MutableRefObject<number | null>;
+}
+
+const SerialSelectCell: React.FC<SerialSelectCellParams> = ({ node, api, lastSelectedIndexRef }) => {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<boolean>(() => Boolean(node.isSelected()));
+  const rowIndex = node.rowIndex ?? 0;
+
+  useEffect(() => {
+    setSelected(Boolean(node.isSelected()));
+    const onRowSelected = () => {
+      setSelected(Boolean(node.isSelected()));
+    };
+    node.addEventListener('rowSelected', onRowSelected);
+    return () => {
+      node.removeEventListener('rowSelected', onRowSelected);
+    };
+  }, [node]);
+
+  const handleToggle = (event: React.MouseEvent<HTMLInputElement>) => {
+    event.stopPropagation();
+    const nextChecked = !selected;
+    if (event.shiftKey && lastSelectedIndexRef.current !== null) {
+      const start = Math.min(lastSelectedIndexRef.current, rowIndex);
+      const end = Math.max(lastSelectedIndexRef.current, rowIndex);
+      for (let i = start; i <= end; i++) {
+        api.getDisplayedRowAtIndex(i)?.setSelected(nextChecked);
+      }
+    } else {
+      node.setSelected(nextChecked);
+    }
+    lastSelectedIndexRef.current = rowIndex;
+  };
+
+  return (
+    <div className={`row-serial-swap${selected ? ' is-selected' : ''}`}>
+      <span className="row-serial-num">{rowIndex + 1}</span>
+      <span className="row-serial-check-wrap">
+        <input
+          type="checkbox"
+          className="row-serial-checkbox"
+          checked={selected}
+          aria-label={t('grid.selectRowAria', { row: rowIndex + 1 })}
+          onClick={handleToggle}
+          onChange={() => {
+            // Handled in onClick so shiftKey range selection works reliably.
+          }}
+        />
+      </span>
+    </div>
+  );
+};
+
+const SerialSelectHeader: React.FC<CustomHeaderProps<ScrapedRow>> = ({ api }) => {
+  const { t } = useTranslation();
+  const checkboxRef = useRef<HTMLInputElement | null>(null);
+  const [counts, setCounts] = useState<{ selected: number; total: number }>({
+    selected: 0,
+    total: 0
+  });
+
+  useEffect(() => {
+    const sync = () => {
+      const total = api.getDisplayedRowCount();
+      const selected = api.getSelectedNodes().length;
+      setCounts({ selected, total });
+    };
+    sync();
+    api.addEventListener('selectionChanged', sync);
+    api.addEventListener('modelUpdated', sync);
+    return () => {
+      api.removeEventListener('selectionChanged', sync);
+      api.removeEventListener('modelUpdated', sync);
+    };
+  }, [api]);
+
+  const allSelected = counts.total > 0 && counts.selected >= counts.total;
+  const someSelected = counts.selected > 0 && counts.selected < counts.total;
+
+  useEffect(() => {
+    if (checkboxRef.current) {
+      checkboxRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
+
+  const handleToggleAll = (e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    if (e.target.checked) {
+      api.selectAllFiltered();
+    } else {
+      api.deselectAll();
+    }
+  };
+
+  return (
+    <div className={`row-serial-swap row-serial-header-swap${counts.selected > 0 ? ' is-selected' : ''}`}>
+      <span className="row-serial-num">#</span>
+      <span className="row-serial-check-wrap">
+        <input
+          ref={checkboxRef}
+          type="checkbox"
+          className="row-serial-checkbox"
+          checked={allSelected}
+          disabled={counts.total === 0}
+          aria-label={t('grid.selectAllAria')}
+          title={t('grid.selectAllAria')}
+          onClick={(e) => e.stopPropagation()}
+          onChange={handleToggleAll}
+        />
+      </span>
+    </div>
   );
 };
 
@@ -90,6 +226,9 @@ interface DataGridSheetProps {
   onExportXlsx: () => void;
   onExportJsonl: () => void;
   onCopyAll: () => void;
+  onExportSelected: (selectedRows: ScrapedRow[]) => void;
+  onCopySelected: (selectedRows: ScrapedRow[]) => void;
+  onDeleteSelected: (selectedIndices: number[]) => Promise<void>;
 }
 
 export const DataGridSheet: React.FC<DataGridSheetProps> = ({
@@ -114,15 +253,21 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   onExportCsv,
   onExportXlsx,
   onExportJsonl,
-  onCopyAll
+  onCopyAll,
+  onExportSelected,
+  onCopySelected,
+  onDeleteSelected
 }) => {
   const { t, i18n } = useTranslation();
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [selectedCount, setSelectedCount] = useState(0);
   const sectionRef = useRef<HTMLElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const gridApiRef = useRef<GridApi<ScrapedRow> | null>(null);
+  const lastSelectedIndexRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -141,15 +286,63 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setExportOpen(false);
+      if (event.key === 'Escape') setExportOpen(false);
     };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [exportOpen]);
+
+  const syncSelectionCount = useCallback(() => {
+    const api = gridApiRef.current;
+    const count = api ? api.getSelectedNodes().length : 0;
+    setSelectedCount(count);
+    if (count === 0) lastSelectedIndexRef.current = null;
+  }, []);
+
+  const handleGridReady = useCallback(
+    (event: GridReadyEvent<ScrapedRow>) => {
+      gridApiRef.current = event.api;
+      syncSelectionCount();
+    },
+    [syncSelectionCount]
+  );
+
+  const handleClearSelection = useCallback(() => {
+    gridApiRef.current?.deselectAll();
+    lastSelectedIndexRef.current = null;
+    setSelectedCount(0);
+  }, []);
+
+  const handleCopySelected = useCallback(() => {
+    const selected = gridApiRef.current?.getSelectedRows() ?? [];
+    if (selected.length === 0) return;
+    onCopySelected(selected);
+  }, [onCopySelected]);
+
+  const handleExportSelected = useCallback(() => {
+    const selected = gridApiRef.current?.getSelectedRows() ?? [];
+    if (selected.length === 0) return;
+    onExportSelected(selected);
+  }, [onExportSelected]);
+
+  const handleDeleteSelected = useCallback(async () => {
+    const selected = gridApiRef.current?.getSelectedRows() ?? [];
+    if (selected.length === 0) return;
+    const selectedSet = new Set(selected);
+    const indices: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (selectedSet.has(rows[i])) indices.push(i);
+    }
+    if (indices.length === 0) return;
+    gridApiRef.current?.deselectAll();
+    lastSelectedIndexRef.current = null;
+    setSelectedCount(0);
+    await onDeleteSelected(indices);
+  }, [onDeleteSelected, rows]);
 
   const handleResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !sectionRef.current) return;
@@ -197,14 +390,20 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     const rowNumCol: ColDef<ScrapedRow> = {
       colId: '__row_num__',
       headerName: '#',
-      width: 54,
-      minWidth: 48,
-      maxWidth: 68,
+      headerComponent: SerialSelectHeader,
+      cellRenderer: SerialSelectCell,
+      cellRendererParams: {
+        lastSelectedIndexRef
+      },
+      width: 50,
+      minWidth: 46,
+      maxWidth: 64,
       pinned: 'left',
       sortable: false,
       filter: false,
       resizable: false,
       suppressHeaderMenuButton: true,
+      suppressMovable: true,
       cellClass: 'ag-row-num-cell',
       headerClass: 'ag-row-num-header',
       valueGetter: (params) => (params.node?.rowIndex != null ? params.node.rowIndex + 1 : '')
@@ -236,9 +435,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       headerComponentParams: {
         onAddColumn: onAddField
       },
-      width: 46,
-      minWidth: 46,
-      maxWidth: 46,
+      width: 44,
+      minWidth: 44,
+      maxWidth: 44,
       sortable: false,
       filter: false,
       resizable: false,
@@ -269,7 +468,13 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       suppressDragLeaveHidesColumns: true,
       enableCellTextSelection: true,
       ensureDomOrder: true,
-      animateRows: false
+      animateRows: false,
+      rowSelection: {
+        mode: 'multiRow',
+        checkboxes: false,
+        headerCheckbox: false,
+        enableClickSelection: false
+      }
     }),
     []
   );
@@ -305,7 +510,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
             disabled={isRunning}
             onClick={onStartPicker}
           >
-            {t("hero.pickElement")}
+            {t('hero.pickElement')}
           </button>
           <button
             type="button"
@@ -313,7 +518,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
             disabled={isRunning}
             onClick={onPickNext}
           >
-            {t("hero.locateNext")}
+            {t('hero.locateNext')}
           </button>
           <button
             type="button"
@@ -332,6 +537,107 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           >
             {t('grid.resetColumns')}
           </button>
+
+          {selectedCount > 0 && (
+            <>
+              <span className="toolbar-sep" aria-hidden="true" />
+              <div className="selection-actions" role="group" aria-label={t('grid.selectedCount', { count: selectedCount })}>
+                <span className="selection-count-badge">
+                  {t('grid.selectedCount', { count: selectedCount })}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary selection-action-btn"
+                  title={t('grid.copySelected')}
+                  onClick={handleCopySelected}
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
+                  <span>{t('grid.copySelected')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary selection-action-btn"
+                  title={t('grid.exportSelected')}
+                  onClick={handleExportSelected}
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>{t('grid.exportSelected')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm selection-action-btn selection-action-danger"
+                  disabled={isRunning}
+                  title={t('grid.deleteSelected')}
+                  onClick={() => void handleDeleteSelected()}
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  </svg>
+                  <span>{t('grid.deleteSelected')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="selection-clear-btn"
+                  title={t('grid.clearSelection')}
+                  aria-label={t('grid.clearSelection')}
+                  onClick={handleClearSelection}
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="toolbar-right">
@@ -343,7 +649,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               aria-expanded={exportOpen}
               onClick={() => setExportOpen((prev) => !prev)}
             >
-              <span>{t("grid.exportMenu")}</span>
+              <span>{t('grid.exportMenu')}</span>
               <span className="export-caret" aria-hidden="true">
                 ▾
               </span>
@@ -359,7 +665,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                     onExportCsv();
                   }}
                 >
-                  {t("grid.exportCsv")}
+                  {t('grid.exportCsv')}
                 </button>
                 <button
                   type="button"
@@ -370,7 +676,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                     onExportXlsx();
                   }}
                 >
-                  {t("grid.exportExcel")}
+                  {t('grid.exportExcel')}
                 </button>
                 <button
                   type="button"
@@ -381,7 +687,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                     onExportJsonl();
                   }}
                 >
-                  {t("grid.exportJsonl")}
+                  {t('grid.exportJsonl')}
                 </button>
                 <div className="export-menu-divider" role="separator" />
                 <button
@@ -393,7 +699,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                     onCopyAll();
                   }}
                 >
-                  {t("grid.copy")}
+                  {t('grid.copy')}
                 </button>
               </div>
             )}
@@ -422,6 +728,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               columnDefs={columnDefs}
               defaultColDef={defaultColDef}
               gridOptions={gridOptions}
+              onGridReady={handleGridReady}
+              onSelectionChanged={syncSelectionCount}
+              onModelUpdated={syncSelectionCount}
               localeText={i18n.language === 'bn' ? AG_GRID_LOCALE_BN : undefined}
               overlayNoRowsTemplate={`<span class='muted'>${t('grid.noRowsOverlay')}</span>`}
             />
