@@ -205,6 +205,7 @@ export interface ExtensionSettings {
   defaultMaxRetries: number;
   stopOnBlock: boolean;
   sandboxIncognito: boolean;
+  detailedLogging: boolean;
   csvDelimiter: CsvDelimiter;
   csvIncludeBom: boolean;
   includeSourceUrl: boolean;
@@ -225,8 +226,19 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   defaultMaxRetries: 3,
   stopOnBlock: true,
   sandboxIncognito: false,
+  detailedLogging: false,
   csvDelimiter: ',',
   csvIncludeBom: true,
   includeSourceUrl: true,
   emptyCellValue: ''
 };
+
+export interface ScrapeLogEntry {
+  id: string;
+  sessionId: string;
+  ts: string;
+  level: 'info' | 'warn' | 'error';
+  event: string;
+  message: string;
+  data?: unknown;
+}

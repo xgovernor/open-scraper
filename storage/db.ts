@@ -1,7 +1,7 @@
-import type { SessionState, StoredRow } from '../shared/types';
+import type { ScrapeLogEntry, SessionState, StoredRow } from '../shared/types';
 
 const DB_NAME = 'openscrape';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const ROW_CHUNK = 500;
 
 function req<T>(request: IDBRequest<T>): Promise<T> {
@@ -28,6 +28,11 @@ export async function openDb(): Promise<IDBDatabase> {
       const rows = db.createObjectStore('rows', { keyPath: ['sessionId', 'fingerprint'] });
       rows.createIndex('by_session', 'sessionId', { unique: false });
       rows.createIndex('by_session_page', ['sessionId', 'pageIndex'], { unique: false });
+    }
+    if (!db.objectStoreNames.contains('logs')) {
+      const logs = db.createObjectStore('logs', { keyPath: 'id' });
+      logs.createIndex('by_session', 'sessionId', { unique: false });
+      logs.createIndex('by_session_ts', ['sessionId', 'ts'], { unique: false });
     }
   };
   return await req(request);
@@ -59,18 +64,20 @@ export async function getAllSessions(): Promise<SessionState[]> {
   return (value as SessionState[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-async function addRowsChunk(rows: StoredRow[]): Promise<{ saved: number; duplicates: number }> {
-  if (rows.length === 0) return { saved: 0, duplicates: 0 };
+async function addRowsChunk(rows: StoredRow[]): Promise<{ saved: number; duplicates: number; savedRows: StoredRow[] }> {
+  if (rows.length === 0) return { saved: 0, duplicates: 0, savedRows: [] };
   const db = await openDb();
   const tx = db.transaction('rows', 'readwrite');
   const store = tx.objectStore('rows');
   let saved = 0;
   let duplicates = 0;
+  const savedRows: StoredRow[] = [];
   for (const row of rows) {
     await new Promise<void>((resolve, reject) => {
       const r = store.add(row);
       r.onsuccess = () => {
         saved++;
+        savedRows.push(row);
         resolve();
       };
       r.onerror = (event) => {
@@ -95,18 +102,20 @@ async function addRowsChunk(rows: StoredRow[]): Promise<{ saved: number; duplica
     }
   }
   db.close();
-  return { saved, duplicates };
+  return { saved, duplicates, savedRows };
 }
 
-export async function addRows(rows: StoredRow[]): Promise<{ saved: number; duplicates: number }> {
+export async function addRows(rows: StoredRow[]): Promise<{ saved: number; duplicates: number; savedRows: StoredRow[] }> {
   let saved = 0;
   let duplicates = 0;
+  const savedRows: StoredRow[] = [];
   for (let i = 0; i < rows.length; i += ROW_CHUNK) {
     const res = await addRowsChunk(rows.slice(i, i + ROW_CHUNK));
     saved += res.saved;
     duplicates += res.duplicates;
+    savedRows.push(...res.savedRows);
   }
-  return { saved, duplicates };
+  return { saved, duplicates, savedRows };
 }
 
 export async function getSessionRows(sessionId: string, limit = 100): Promise<StoredRow[]> {
@@ -163,21 +172,67 @@ export async function countSessionRows(sessionId: string): Promise<number> {
   return count;
 }
 
-export async function getStorageSummary(): Promise<{ sessions: number; rows: number }> {
+export async function getStorageSummary(): Promise<{ sessions: number; rows: number; logs: number }> {
   const db = await openDb();
-  const tx = db.transaction(['sessions', 'rows'], 'readonly');
+  const tx = db.transaction(['sessions', 'rows', 'logs'], 'readonly');
   const sessions = await req(tx.objectStore('sessions').count());
   const rows = await req(tx.objectStore('rows').count());
+  const logs = await req(tx.objectStore('logs').count());
   await txDone(tx);
   db.close();
-  return { sessions, rows };
+  return { sessions, rows, logs };
+}
+
+export async function addLogEntries(entries: ScrapeLogEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  const db = await openDb();
+  const tx = db.transaction('logs', 'readwrite');
+  const store = tx.objectStore('logs');
+  for (const entry of entries) store.put(entry);
+  await txDone(tx);
+  db.close();
+}
+
+export async function getSessionLogs(sessionId: string, limit = 2000): Promise<ScrapeLogEntry[]> {
+  const db = await openDb();
+  const tx = db.transaction('logs', 'readonly');
+  const index = tx.objectStore('logs').index('by_session_ts');
+  const rows: ScrapeLogEntry[] = [];
+  const range = IDBKeyRange.bound([sessionId, ''], [sessionId, '\uffff']);
+  await new Promise<void>((resolve, reject) => {
+    const reqCursor = index.openCursor(range, 'next');
+    reqCursor.onsuccess = () => {
+      const cursor = reqCursor.result;
+      if (!cursor || rows.length >= limit) {
+        resolve();
+        return;
+      }
+      rows.push(cursor.value as ScrapeLogEntry);
+      cursor.continue();
+    };
+    reqCursor.onerror = () => reject(reqCursor.error ?? new Error('Cursor failed'));
+  });
+  await txDone(tx);
+  db.close();
+  return rows;
+}
+
+export async function clearSessionLogs(sessionId: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('logs', 'readwrite');
+  const index = tx.objectStore('logs').index('by_session');
+  const keys = (await req(index.getAllKeys(IDBKeyRange.only(sessionId)))) as IDBValidKey[];
+  for (const key of keys) tx.objectStore('logs').delete(key);
+  await txDone(tx);
+  db.close();
 }
 
 export async function clearAllData(): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(['sessions', 'rows'], 'readwrite');
+  const tx = db.transaction(['sessions', 'rows', 'logs'], 'readwrite');
   tx.objectStore('sessions').clear();
   tx.objectStore('rows').clear();
+  tx.objectStore('logs').clear();
   await txDone(tx);
   db.close();
 }

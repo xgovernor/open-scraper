@@ -8,12 +8,13 @@ interface SettingsDrawerProps {
   open: boolean;
   settings: ExtensionSettings;
   incognitoAllowed: boolean;
-  storageSummary: { sessions: number; rows: number };
+  storageSummary: { sessions: number; rows: number; logs?: number };
   isRunning: boolean;
   onClose: () => void;
   onUpdate: (patch: Partial<ExtensionSettings>) => void;
   onReset: () => void;
   onClearHistory: () => Promise<void>;
+  onDownloadLogs: () => Promise<string>;
   onOpenExtensionSettings: () => void;
 }
 
@@ -27,13 +28,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onUpdate,
   onReset,
   onClearHistory,
+  onDownloadLogs,
   onOpenExtensionSettings
 }) => {
   const { t } = useTranslation();
   const [confirmClear, setConfirmClear] = useState(false);
+  const [logsStatus, setLogsStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) setConfirmClear(false);
+    if (!open) {
+      setConfirmClear(false);
+      setLogsStatus(null);
+    }
   }, [open]);
 
   return (
@@ -228,6 +234,34 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </section>
 
             <section className="settings-group">
+              <h3>{t('settings.loggingGroup')}</h3>
+              <label className="setting-check">
+                <input
+                  type="checkbox"
+                  checked={settings.detailedLogging}
+                  onChange={(e) => onUpdate({ detailedLogging: e.target.checked })}
+                />
+                <span>{t('settings.detailedLogging')}</span>
+              </label>
+              <span className="muted small">{t('settings.detailedLoggingHint')}</span>
+              <div className="row-actions" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => {
+                    setLogsStatus('Downloading...');
+                    void onDownloadLogs()
+                      .then((msg) => setLogsStatus(msg))
+                      .catch(() => setLogsStatus('Download failed.'));
+                  }}
+                >
+                  {t('settings.downloadLogs')}
+                </button>
+                {logsStatus && <span className="muted small">{logsStatus}</span>}
+              </div>
+            </section>
+
+            <section className="settings-group">
               <h3>{t('settings.storageGroup')}</h3>
               <p className="muted small" style={{ margin: 0 }}>
                 <Trans
@@ -241,6 +275,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   components={{ strong: <strong /> }}
                 />
               </p>
+              {typeof storageSummary.logs === 'number' && storageSummary.logs > 0 && (
+                <p className="muted small" style={{ margin: 0 }}>
+                  {t('settings.logsSummary', { count: storageSummary.logs })}
+                </p>
+              )}
               <div className="row-actions">
                 {!confirmClear ? (
                   <button

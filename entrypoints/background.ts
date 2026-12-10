@@ -57,6 +57,16 @@ function isSupportedPageUrl(url: string | undefined): url is string {
   return url.startsWith('http://') || url.startsWith('https://');
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+function isStr(value: unknown): value is string { return typeof value === 'string'; }
+function isObj(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
+function isFieldDefLike(value: unknown): boolean {
+  return isObj(value) && isStr(value.id) && isStr(value.name) && isStr(value.selector) && isStr(value.kind);
+}
+function isFieldDefArray(value: unknown): value is unknown[] { return Array.isArray(value) && value.every(isFieldDefLike); }
+
 function tabToTarget(tab: { id?: number; url?: string; title?: string; incognito?: boolean; windowId?: number }): TargetTab | null {
   if (typeof tab.id !== 'number' || !tab.url) return null;
   return {
@@ -111,7 +121,7 @@ async function waitForTabComplete(tabId: number, timeoutMs = 30000): Promise<voi
     };
     const timeout = setTimeout(() => {
       cleanup();
-      resolve();
+      reject(new Error(`Timed out waiting for tab ${tabId} to finish loading`));
     }, timeoutMs);
     const listener = (id: number, info: { status?: string }) => {
       if (id !== tabId || info.status !== 'complete') return;
@@ -184,7 +194,9 @@ async function runPicker<T>(
     timeout = setTimeout(() => {
       void bgT(timeoutErrorKey).then((error) => finish({ ok: false, error }));
     }, 120000);
-    const listener = (message: unknown) => {
+    const listener = (message: unknown, sender: any) => {
+      if (sender?.id !== browser.runtime.id) return;
+      if (sender?.tab?.id !== tabId) return;
       if (!isPickerResultMessage(message)) return;
       if (message.mode && message.mode !== mode) return;
       if (!message.ok) {
@@ -414,6 +426,9 @@ async function checkIncognitoAccess(): Promise<DashboardCheckIncognitoResponse> 
 }
 
 async function openSandboxTab(url: string): Promise<DashboardOpenTabResponse> {
+  if (!isSupportedPageUrl(url)) {
+    return { ok: false, error: 'Only http/https URLs are supported.' };
+  }
   const allowed = await browser.extension.isAllowedIncognitoAccess();
   if (!allowed) {
     return {
@@ -447,6 +462,9 @@ async function closeTabSafely(tabId: number): Promise<DashboardCloseTabResponse>
 }
 
 async function navigateTab(tabId: number, url: string): Promise<DashboardNavigateTabResponse> {
+  if (!isSupportedPageUrl(url)) {
+    return { ok: false, error: 'Only http/https URLs are supported.' };
+  }
   await browser.tabs.update(tabId, { url, active: true });
   await waitForTabComplete(tabId);
   const tab = await browser.tabs.get(tabId);
@@ -465,7 +483,14 @@ export default defineBackground(() => {
     void openOrFocusDashboard();
   });
 
-  browser.runtime.onMessage.addListener((message: DashboardToBackgroundMessage) => {
+  browser.runtime.onMessage.addListener((message: DashboardToBackgroundMessage, sender) => {
+    if (sender.id !== browser.runtime.id) return;
+    const senderUrl = sender.url || '';
+    const isExtensionPage = senderUrl.startsWith(browser.runtime.getURL(''));
+    // Dashboard/control commands must come from extension pages (dashboard/popup/landing), not web content scripts.
+    if (!isExtensionPage) return;
+    if (!message || typeof message !== 'object' || typeof (message as any).type !== 'string') return;
+
     switch (message.type) {
       case 'DASHBOARD_GET_ACTIVE_TAB':
         return (async (): Promise<DashboardGetActiveTabResponse> => {
@@ -473,10 +498,14 @@ export default defineBackground(() => {
           catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
       case 'DASHBOARD_PING_TAB':
-        return pingTab(message.tabId);
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return pingTab((message as any).tabId);
       case 'DASHBOARD_OPEN_TAB':
         return (async (): Promise<DashboardOpenTabResponse> => {
           try {
+            if (!isSupportedPageUrl(message.url)) {
+              return { ok: false, error: 'Only http/https URLs are supported.' };
+            }
             const tab = await browser.tabs.create({ url: message.url });
             if (typeof tab.id === 'number') await waitForTabComplete(tab.id);
             const updated = typeof tab.id === 'number' ? await browser.tabs.get(tab.id) : tab;
@@ -486,70 +515,114 @@ export default defineBackground(() => {
           } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
         })();
       case 'DASHBOARD_NAVIGATE_TAB':
-        return navigateTab(message.tabId, message.url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
-      case 'DASHBOARD_AUTO_INSPECT':
-        return sendToTab<DashboardAutoInspectResponse>(message.tabId, {
+        if (!isFiniteNumber((message as any).tabId) || typeof (message as any).url !== 'string') return { ok: false, error: 'Invalid payload' } as DashboardNavigateTabResponse;
+        return navigateTab((message as any).tabId, (message as any).url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardNavigateTabResponse));
+      case 'DASHBOARD_AUTO_INSPECT': {
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' } as DashboardAutoInspectResponse;
+        const maxRows = (message as any).maxRows;
+        const highlight = (message as any).highlight;
+        const detectNext = (message as any).detectNext;
+        if (maxRows !== undefined && !isFiniteNumber(maxRows)) return { ok: false, error: 'Invalid maxRows' } as DashboardAutoInspectResponse;
+        if (highlight !== undefined && typeof highlight !== 'boolean') return { ok: false, error: 'Invalid highlight' } as DashboardAutoInspectResponse;
+        if (detectNext !== undefined && typeof detectNext !== 'boolean') return { ok: false, error: 'Invalid detectNext' } as DashboardAutoInspectResponse;
+        return sendToTab<DashboardAutoInspectResponse>((message as any).tabId, {
           type: 'CONTENT_AUTO_INSPECT',
-          maxRows: message.maxRows,
-          highlight: message.highlight,
-          detectNext: message.detectNext
+          maxRows,
+          highlight,
+          detectNext
         }).catch(async (error) => ({ ok: false, error: await bgT('background.autoInspectFailed', { error: toErrorMessage(error) }) } as DashboardAutoInspectResponse));
+      }
       case 'DASHBOARD_HIGHLIGHT_SELECTOR':
-        return sendToTab<DashboardHighlightResponse>(message.tabId, { type: 'CONTENT_HIGHLIGHT_SELECTOR', itemSelector: message.itemSelector })
+        if (!isFiniteNumber((message as any).tabId) || !isStr((message as any).itemSelector)) return { ok: false, error: 'Invalid payload' } as DashboardHighlightResponse;
+        return sendToTab<DashboardHighlightResponse>((message as any).tabId, { type: 'CONTENT_HIGHLIGHT_SELECTOR', itemSelector: (message as any).itemSelector })
           .catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardHighlightResponse));
       case 'DASHBOARD_START_PICKER':
-        return startItemPicker(message.tabId);
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return startItemPicker((message as any).tabId);
       case 'DASHBOARD_PICK_NEXT':
-        return startNextPicker(message.tabId);
-      case 'DASHBOARD_PREVIEW_SELECTION':
-        return sendToTab<DashboardPreviewSelectionResponse>(message.tabId, {
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return startNextPicker((message as any).tabId);
+      case 'DASHBOARD_PREVIEW_SELECTION': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || !isStr(m.itemSelector) || !isFieldDefArray(m.fields)) return { ok: false, error: 'Invalid payload' } as DashboardPreviewSelectionResponse;
+        if (m.maxRows !== undefined && !isFiniteNumber(m.maxRows)) return { ok: false, error: 'Invalid maxRows' } as DashboardPreviewSelectionResponse;
+        return sendToTab<DashboardPreviewSelectionResponse>(m.tabId, {
           type: 'CONTENT_PREVIEW_SELECTION',
-          itemSelector: message.itemSelector,
-          itemDna: message.itemDna,
-          fields: message.fields,
-          maxRows: message.maxRows
+          itemSelector: m.itemSelector,
+          itemDna: m.itemDna,
+          fields: m.fields,
+          maxRows: m.maxRows
         }).catch(async (error) => ({ ok: false, error: await bgT('background.previewFailed', { error: toErrorMessage(error) }) } as DashboardPreviewSelectionResponse));
-      case 'DASHBOARD_EXTRACT_PAGE':
-        return sendToTab<DashboardExtractPageResponse>(message.tabId, {
+      }
+      case 'DASHBOARD_EXTRACT_PAGE': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || !isStr(m.itemSelector) || !isFieldDefArray(m.fields)) return { ok: false, error: 'Invalid payload' } as DashboardExtractPageResponse;
+        return sendToTab<DashboardExtractPageResponse>(m.tabId, {
           type: 'CONTENT_EXTRACT_PAGE',
-          itemSelector: message.itemSelector,
-          itemDna: message.itemDna,
-          fields: message.fields
+          itemSelector: m.itemSelector,
+          itemDna: m.itemDna,
+          fields: m.fields
         }).catch(async (error) => ({ ok: false, error: await bgT('background.extractFailed', { error: toErrorMessage(error) }) } as DashboardExtractPageResponse));
-      case 'DASHBOARD_SUGGEST_DETAIL_FIELDS':
-        return sendToTab(message.tabId, {
+      }
+      case 'DASHBOARD_SUGGEST_DETAIL_FIELDS': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId)) return { ok: false, error: 'Invalid tabId' };
+        if (m.maxFields !== undefined && !isFiniteNumber(m.maxFields)) return { ok: false, error: 'Invalid maxFields' };
+        return sendToTab(m.tabId, {
           type: 'CONTENT_SUGGEST_DETAIL_FIELDS',
-          maxFields: message.maxFields
+          maxFields: m.maxFields
         }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
-      case 'DASHBOARD_EXTRACT_DETAIL_PAGE':
-        return sendToTab(message.tabId, {
+      }
+      case 'DASHBOARD_EXTRACT_DETAIL_PAGE': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || !isFieldDefArray(m.fields)) return { ok: false, error: 'Invalid payload' };
+        return sendToTab(m.tabId, {
           type: 'CONTENT_EXTRACT_DETAIL_PAGE',
-          fields: message.fields
+          fields: m.fields
         }).catch(async (error) => ({ ok: false, error: toErrorMessage(error) }));
-      case 'DASHBOARD_CLICK_NEXT':
-        return clickNextInTab(message.tabId, message.nextSelector, message.nextDna, message.itemSelector, message.itemDna, message.timeoutMs)
+      }
+      case 'DASHBOARD_CLICK_NEXT': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || !isStr(m.nextSelector) || !isStr(m.itemSelector) || !isFiniteNumber(m.timeoutMs)) {
+          return { ok: false, error: 'Invalid payload' } as DashboardNextResponse;
+        }
+        return clickNextInTab(m.tabId, m.nextSelector, m.nextDna, m.itemSelector, m.itemDna, m.timeoutMs)
           .catch(async (error) => ({ ok: false, error: await bgT('background.clickNextFailed', { error: toErrorMessage(error) }) } as DashboardNextResponse));
-      case 'DASHBOARD_SCROLL_NEXT':
-        return sendToTab<DashboardNextResponse>(message.tabId, {
+      }
+      case 'DASHBOARD_SCROLL_NEXT': {
+        const m = message as any;
+        if (!isFiniteNumber(m.tabId) || !isStr(m.itemSelector) || !isFiniteNumber(m.timeoutMs)) {
+          return { ok: false, error: 'Invalid payload' } as DashboardNextResponse;
+        }
+        return sendToTab<DashboardNextResponse>(m.tabId, {
           type: 'CONTENT_SCROLL_NEXT',
-          itemSelector: message.itemSelector,
-          itemDna: message.itemDna,
-          timeoutMs: message.timeoutMs
+          itemSelector: m.itemSelector,
+          itemDna: m.itemDna,
+          timeoutMs: m.timeoutMs
         }).catch(async (error) => ({ ok: false, error: await bgT('background.scrollFailed', { error: toErrorMessage(error) }) } as DashboardNextResponse));
+      }
+      case 'DASHBOARD_GET_NETWORK_LOG':
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return sendToTab((message as any).tabId, { type: 'CONTENT_GET_NETWORK_LOG' })
+          .catch((error) => ({ ok: false, error: toErrorMessage(error) }));
       case 'DASHBOARD_SAVE_DRAFT':
-        return saveDraft(message.draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
+        if (!isObj((message as any).draft)) return { ok: false, error: 'Invalid draft' } as DashboardSaveDraftResponse;
+        return saveDraft((message as any).draft).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveDraftResponse));
       case 'DASHBOARD_GET_DRAFT':
         return getDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse));
       case 'DASHBOARD_GET_SETTINGS':
         return getSettings().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetSettingsResponse));
       case 'DASHBOARD_SAVE_SETTINGS':
-        return saveSettings(message.settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
+        if (!isObj((message as any).settings)) return { ok: false, error: 'Invalid settings' } as DashboardSaveSettingsResponse;
+        return saveSettings((message as any).settings).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardSaveSettingsResponse));
       case 'DASHBOARD_CHECK_INCOGNITO':
         return checkIncognitoAccess();
       case 'DASHBOARD_OPEN_SANDBOX_TAB':
-        return openSandboxTab(message.url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardOpenTabResponse));
+        if (!isStr((message as any).url)) return { ok: false, error: 'Invalid url' } as DashboardOpenTabResponse;
+        return openSandboxTab((message as any).url).catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardOpenTabResponse));
       case 'DASHBOARD_CLOSE_TAB':
-        return closeTabSafely(message.tabId);
+        if (!isFiniteNumber((message as any).tabId)) return { ok: false, error: 'Invalid tabId' };
+        return closeTabSafely((message as any).tabId);
       case 'DASHBOARD_OPEN_EXTENSION_SETTINGS':
         return browser.tabs
           .create({ url: `chrome://extensions/?id=${browser.runtime.id}` })

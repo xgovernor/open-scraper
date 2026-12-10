@@ -194,4 +194,22 @@ describe('detail extraction', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(names).size).toBe(names.length);
   });
+
+  it('does not extract a selector match from outside the content root', () => {
+    const p = 'Real body paragraph with enough text to be the article body content for extraction. ';
+    const doc = parse(`
+      <div>
+        <article class="post">
+          <h1>Real title</h1>
+          <p>${p}${p}</p>
+          <p>${p}${p}</p>
+          <p>${p}${p}</p>
+        </article>
+        <div class="other-box"><span class="reporter">Wrong Outside Reporter</span></div>
+      </div>
+    `);
+    const fields: FieldDef[] = [{ id: 'reporter', name: 'Reporter', kind: 'text', selector: '.reporter' }];
+    const row = extractDetailRecord(doc, fields);
+    expect(row.reporter).toBe('');
+  });
 });

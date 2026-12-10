@@ -25,6 +25,7 @@ import {
   type ElementDna,
   type ExtensionSettings,
   type FieldDef,
+  type ScrapeLogEntry,
   type ScrapedRow,
   type SelectionPreview,
   type SessionConfig,
@@ -37,11 +38,22 @@ import { rowDedupeKey, rowFingerprint } from '../../../core/dedupe';
 import { mergeDetailFieldSamples } from '../../../core/detail';
 import { sleep } from '../../../core/scroll';
 import { expandUrlTemplate } from '../../../core/url-range';
+
+class RunInterruptedError extends Error {
+  kind: 'stop' | 'pause' | 'tab-lost';
+  constructor(kind: 'stop' | 'pause' | 'tab-lost') {
+    super(`Run interrupted: ${kind}`);
+    this.name = 'RunInterruptedError';
+    this.kind = kind;
+  }
+}
 import {
+  addLogEntries,
   addRows,
   clearAllData,
   getAllSessionRows,
   getAllSessions,
+  getSessionLogs,
   getSessionRows,
   getStorageSummary,
   putRows,
@@ -56,7 +68,7 @@ import {
   type ExportFormatOptions
 } from '../../../storage/export';
 import { appendTextFile, clearFile, readTextFile } from '../../../storage/opfs-export';
-import notificationSoundUrl from '../../../assets/universfield-new-notification-050-494248.mp3';
+import notificationSoundUrl from "../../../assets/notification.mp3";
 
 export type UiCrawlMode = CrawlMode | 'single-page';
 
@@ -226,7 +238,7 @@ export function useScraperEngine() {
   const [settings, setSettings] = useState<AdvancedSettings>(DEFAULT_SETTINGS);
   const [extensionSettings, setExtensionSettings] = useState<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const [incognitoAllowed, setIncognitoAllowed] = useState<boolean>(false);
-  const [storageSummary, setStorageSummary] = useState<{ sessions: number; rows: number }>({ sessions: 0, rows: 0 });
+  const [storageSummary, setStorageSummary] = useState<{ sessions: number; rows: number; logs: number }>({ sessions: 0, rows: 0, logs: 0 });
   const [detailFields, setDetailFields] = useState<FieldDef[]>([]);
   const [isSamplingDetails, setIsSamplingDetails] = useState(false);
   const [detailSamplingProgress, setDetailSamplingProgress] = useState<{ current: number; total: number } | null>(null);
@@ -240,6 +252,7 @@ export function useScraperEngine() {
   const detailFieldsRef = useRef<FieldDef[]>([]);
   detailFieldsRef.current = detailFields;
   const activeSessionRef = useRef<SessionState | null>(null);
+  const activeRunSessionIdRef = useRef<string | null>(null);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
   const extensionSettingsRef = useRef<ExtensionSettings>(DEFAULT_EXTENSION_SETTINGS);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
@@ -265,6 +278,62 @@ export function useScraperEngine() {
       // ignore
     }
   }, []);
+
+  const logScrapeEvent = useCallback(
+    async (
+      sessionId: string,
+      level: ScrapeLogEntry['level'],
+      event: string,
+      message: string,
+      data?: unknown
+    ) => {
+      if (!extensionSettingsRef.current.detailedLogging) return;
+      const entry: ScrapeLogEntry = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        sessionId,
+        ts: new Date().toISOString(),
+        level,
+        event,
+        message,
+        data
+      };
+      try {
+        await addLogEntries([entry]);
+      } catch {
+        // Logging must never break scraping.
+      }
+    },
+    []
+  );
+
+  const captureNetworkLog = useCallback(
+    async (sessionId: string, tabId: number, label: string) => {
+      if (!extensionSettingsRef.current.detailedLogging) return;
+      try {
+        const res = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_GET_NETWORK_LOG',
+          tabId
+        })) as any;
+        if (res?.ok) {
+          await logScrapeEvent(sessionId, 'info', 'network.snapshot', label, {
+            url: res.value?.url,
+            title: res.value?.title,
+            count: Array.isArray(res.value?.entries) ? res.value.entries.length : 0,
+            entries: res.value?.entries ?? []
+          });
+        } else {
+          await logScrapeEvent(sessionId, 'warn', 'network.snapshot_failed', label, {
+            error: res?.error || 'unknown'
+          });
+        }
+      } catch (err) {
+        await logScrapeEvent(sessionId, 'warn', 'network.snapshot_failed', label, {
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+    },
+    [logScrapeEvent]
+  );
 
   const refreshIncognitoAccess = useCallback(async () => {
     try {
@@ -424,6 +493,12 @@ export function useScraperEngine() {
   }, []);
 
   const autoInspectTab = useCallback(async (tab: TargetTab): Promise<SelectionPreview | null> => {
+    const session = activeSessionRef.current;
+    if (session && session.status === 'paused') {
+      // Don't auto-inspect over a paused session; resume should restore session schema.
+      setConn('connected', (tr) => tr('connection.ready'));
+      return null;
+    }
     const ext = extensionSettingsRef.current;
     setConn('connecting', (tr) => tr('connection.inspecting'));
     setRunMessage((tr) => tr('messages.inspectingTables'));
@@ -500,6 +575,13 @@ export function useScraperEngine() {
       setDraftFields([]);
       setRunMessage((tr) => tr('messages.openHttpTab'));
       return null;
+    }
+
+    // Preserve an existing user/auto selection for the same tab (e.g. after "Try another table").
+    const existingPreview = currentPreviewRef.current;
+    if (!forceInspect && existingPreview && existingPreview.pageUrl === response.value.tab.url) {
+      setConn('connected', (tr) => tr('connection.ready'));
+      return existingPreview;
     }
 
     if (!forceInspect && !extensionSettingsRef.current.autoInspectOnOpen) {
@@ -961,6 +1043,19 @@ export function useScraperEngine() {
     if (jsonl == null) await clearFile(jsonlName(session));
   };
 
+  const rebuildExportFiles = async (session: SessionState) => {
+    const opts = getExportOptions();
+    const exportFields = session.config.detail?.enabled
+      ? [...session.config.fields, ...(session.config.detail.fields || []).filter((f) => !session.config.fields.some((x) => x.id === f.id))]
+      : session.config.fields;
+    const rows = await getAllSessionRows(session.id);
+    await clearFile(csvName(session));
+    await appendTextFile(csvName(session), csvHeaderLine(exportFields, opts));
+    await appendTextFile(csvName(session), rowsToCsv(rows, exportFields, false, opts));
+    await clearFile(jsonlName(session));
+    await appendTextFile(jsonlName(session), rowsToJsonl(rows, exportFields, opts));
+  };
+
   const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastNotificationAtRef = useRef(0);
   const playNotification = useCallback(() => {
@@ -1058,32 +1153,70 @@ export function useScraperEngine() {
     tabId: number,
     itemSelector: string,
     fields: FieldDef[],
-    itemDna?: ContainerDna
+    itemDna?: ContainerDna,
+    logCtx?: { sessionId: string; label: string }
   ): Promise<DashboardExtractPageResponse> => {
-    return (await browser.runtime.sendMessage({
+    const ctx = logCtx ?? (activeRunSessionIdRef.current ? { sessionId: activeRunSessionIdRef.current, label: 'extract page' } : undefined);
+    const started = Date.now();
+    if (ctx) {
+      await logScrapeEvent(ctx.sessionId, 'info', 'extract.request', ctx.label, {
+        tabId,
+        itemSelector,
+        itemDna: itemDna?.primarySelector ?? null,
+        fieldCount: fields.length,
+        fields: fields.map((f) => ({ id: f.id, name: f.name, kind: f.kind, selector: f.selector, source: f.source ?? 'selector' }))
+      });
+    }
+    const res = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_EXTRACT_PAGE',
       tabId,
       itemSelector,
       itemDna,
       fields
     })) as DashboardExtractPageResponse;
+    if (ctx) {
+      await logScrapeEvent(
+        ctx.sessionId,
+        res.ok ? 'info' : 'error',
+        'extract.response',
+        ctx.label,
+        {
+          durationMs: Date.now() - started,
+          ok: res.ok,
+          ...(res.ok
+            ? {
+                url: res.value.extraction.url,
+                title: res.value.extraction.title,
+                blocked: res.value.blocked ?? null,
+                rowCount: res.value.extraction.rows.length,
+                rows: res.value.extraction.rows
+              }
+            : { error: res.error })
+        }
+      );
+      if (res.ok) await captureNetworkLog(ctx.sessionId, tabId, `${ctx.label} network`);
+    }
+    return res;
   };
 
   const waitForReady = async (tabId: number, timeoutMs: number) => {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
+      const interrupt = shouldStop();
+      if (interrupt) throw new RunInterruptedError(interrupt);
+      if (tabLostRef.current) throw new RunInterruptedError('tab-lost');
       try {
         const res = (await browser.runtime.sendMessage({ type: 'DASHBOARD_PING_TAB', tabId })) as DashboardPingTabResponse;
         if (res.ok) return;
         if (res.error && isTabGoneError(res.error)) {
           tabLostRef.current = true;
-          throw new Error(res.error);
+          throw new RunInterruptedError('tab-lost');
         }
       } catch (err) {
+        if (err instanceof RunInterruptedError) throw err;
         if (isTabGoneError(err) || tabLostRef.current) {
           tabLostRef.current = true;
-          throw err;
+          throw new RunInterruptedError('tab-lost');
         }
       }
       await sleep(400);
@@ -1091,12 +1224,31 @@ export function useScraperEngine() {
     throw new Error(i18nInstance.t('messages.pageTimeout'));
   };
 
-  const navigateTo = async (tabId: number, url: string, updateActive = true) => {
+  const navigateTo = async (tabId: number, url: string, updateActive = true, logCtx?: { sessionId: string; label: string }) => {
+    const ctx = logCtx ?? (activeRunSessionIdRef.current ? { sessionId: activeRunSessionIdRef.current, label: 'navigate' } : undefined);
+    const started = Date.now();
+    if (ctx) {
+      await logScrapeEvent(ctx.sessionId, 'info', 'navigate.request', ctx.label, { tabId, url });
+    }
     const res = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_NAVIGATE_TAB',
       tabId,
       url
     })) as DashboardNavigateTabResponse;
+    if (ctx) {
+      await logScrapeEvent(
+        ctx.sessionId,
+        res.ok ? 'info' : 'error',
+        'navigate.response',
+        ctx.label,
+        {
+          durationMs: Date.now() - started,
+          ok: res.ok,
+          ...(res.ok ? { tab: res.value.tab } : { error: res.error })
+        }
+      );
+      if (res.ok) await captureNetworkLog(ctx.sessionId, tabId, `${ctx.label} network`);
+    }
     if (!res.ok) throw new Error(res.error);
     if (updateActive) updateTab(res.value.tab);
   };
@@ -1144,9 +1296,10 @@ export function useScraperEngine() {
     }
     const added = await addRows(toSave);
     session.totals.rowsSaved += added.saved;
+    session.totals.duplicates += added.duplicates;
     // For detail-enabled sessions, export after detail merge (phase 2). For list-only, export now.
     if (!session.config.detail?.enabled) {
-      await appendRowsToExports(session, toSave.slice(0, added.saved));
+      await appendRowsToExports(session, added.savedRows);
     }
   };
 
@@ -1195,6 +1348,11 @@ export function useScraperEngine() {
     const allRows = await getAllSessionRows(session.id);
     allRows.sort((a, b) => (a.pageIndex - b.pageIndex) || a.createdAt.localeCompare(b.createdAt) || a.fingerprint.localeCompare(b.fingerprint));
     const pending = allRows.filter((r) => r.detailStatus === 'pending' && r.detailUrl);
+    await logScrapeEvent(session.id, 'info', 'detail.phase_start', 'Detail phase started', {
+      pending: pending.length,
+      detailUrlFieldId: session.config.detail.urlFieldId,
+      fields: session.config.detail.fields.map((f) => ({ id: f.id, name: f.name, selector: f.selector, source: f.source ?? 'selector' }))
+    });
     if (pending.length === 0) {
       session.status = 'done';
       session.finishedAt = nowIso();
@@ -1220,11 +1378,23 @@ export function useScraperEngine() {
           await navigateTo(tabId, url, !isSandbox);
           await assertRunTabAlive(tabId);
           await waitForReady(tabId, session.config.config.timeoutMs);
+          await logScrapeEvent(session.id, 'info', 'detail.extract.request', `Detail extract ${i + 1}/${pending.length}`, {
+            url,
+            attempt: attempt + 1,
+            fieldCount: session.config.detail.fields.length,
+            fields: session.config.detail.fields.map((f) => ({ id: f.id, name: f.name, selector: f.selector, source: f.source ?? 'selector' }))
+          });
           const res = await browser.runtime.sendMessage({
             type: 'DASHBOARD_EXTRACT_DETAIL_PAGE',
             tabId,
             fields: session.config.detail.fields
           }) as any;
+          await logScrapeEvent(session.id, res?.ok ? 'info' : 'error', 'detail.extract.response', `Detail extract ${i + 1}/${pending.length}`, res?.ok ? {
+            url: res.value?.extraction?.url || url,
+            blocked: res.value?.blocked ?? null,
+            row: res.value?.extraction?.row || {}
+          } : { error: res?.error || 'Detail extraction failed' });
+          if (res?.ok) await captureNetworkLog(session.id, tabId, `detail ${i + 1}/${pending.length} network`);
           if (!res?.ok) throw new Error(res?.error || 'Detail extraction failed');
           if (extensionSettingsRef.current.stopOnBlock && res.value?.blocked) {
             await checkpoint(session, session.currentPageIndex, res.value?.extraction?.url || url);
@@ -1254,6 +1424,7 @@ export function useScraperEngine() {
           setSessionRows(stored.map((r) => r.data));
           success = true;
         } catch (error) {
+          if (error instanceof RunInterruptedError) throw error;
           if (tabLostRef.current || isTabGoneError(error)) {
             tabLostRef.current = true;
             throw error;
@@ -1268,6 +1439,7 @@ export function useScraperEngine() {
             session.totals.detailsFailed++;
             await putRows([row]);
             session.detailCursor = i + 1;
+            await logScrapeEvent(session.id, 'error', 'detail.extract.failed', `Detail extract failed ${i + 1}/${pending.length}`, { url, error: msg });
             await persistSession(session);
             success = true; // move on
           } else {
@@ -1315,6 +1487,7 @@ export function useScraperEngine() {
         if (!res.ok) throw new Error(res.error);
         return res.value;
       } catch (error) {
+        if (error instanceof RunInterruptedError) throw error;
         if (tabLostRef.current || isTabGoneError(error)) {
           tabLostRef.current = true;
           throw error;
@@ -1329,6 +1502,8 @@ export function useScraperEngine() {
         await persistSession(session);
         if (attempt > session.config.config.maxRetries) throw error;
         await interruptibleSleep(session.config.config.delayMs + attempt * 500);
+        const interrupt = shouldStop();
+        if (interrupt) throw new RunInterruptedError(interrupt);
         if (tabLostRef.current) throw new Error(`No tab with id: ${tabId}`);
       }
     }
@@ -1389,6 +1564,7 @@ export function useScraperEngine() {
           await checkpoint(session, i + 1, extractionRes.value.extraction.url);
           success = true;
         } catch (error) {
+          if (error instanceof RunInterruptedError) throw error;
           if (tabLostRef.current || isTabGoneError(error)) {
             tabLostRef.current = true;
             throw error;
@@ -1498,6 +1674,7 @@ export function useScraperEngine() {
         return;
       }
 
+      await logScrapeEvent(session.id, 'info', 'next.request', 'Click next', { tabId, nextSelector, timeoutMs: session.config.config.timeoutMs, pageIndex });
       const nextRes = (await browser.runtime.sendMessage({
         type: 'DASHBOARD_CLICK_NEXT',
         tabId,
@@ -1507,6 +1684,7 @@ export function useScraperEngine() {
         itemDna: session.config.itemDna,
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
+      await logScrapeEvent(session.id, nextRes.ok ? 'info' : 'error', 'next.response', 'Click next result', nextRes.ok ? nextRes.value : { error: nextRes.error });
       if (!nextRes.ok) {
         if (isTabGoneError(nextRes.error) || tabLostRef.current) throw new Error(nextRes.error);
         throw new Error(nextRes.error);
@@ -1517,20 +1695,38 @@ export function useScraperEngine() {
         return;
       }
       if (!nextRes.value.changed) {
-        session.status = 'done';
-        session.finishedAt = nowIso();
-        await persistSession(session);
-        setRunMessage((tr) =>
-          tr('messages.finishedAcrossPages', {
-            rows: tr('units.row', { count: session.totals.rowsSaved }),
-            pages: tr('units.page', { count: session.totals.pagesVisited })
-          })
-        );
+        if (session.config.detail?.enabled) {
+          session.status = 'done';
+          session.phase = 'details';
+          session.lastError = undefined;
+          session.finishedAt = undefined;
+          await persistSession(session);
+          setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+        } else {
+          session.status = 'done';
+          session.finishedAt = nowIso();
+          await persistSession(session);
+          setRunMessage((tr) =>
+            tr('messages.finishedAcrossPages', {
+              rows: tr('units.row', { count: session.totals.rowsSaved }),
+              pages: tr('units.page', { count: session.totals.pagesVisited })
+            })
+          );
+        }
         return;
       }
       pageIndex++;
       const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
       await interruptibleSleep(session.config.config.delayMs + jitter);
+    }
+    if (session.config.detail?.enabled) {
+      session.status = 'done';
+      session.phase = 'details';
+      session.lastError = undefined;
+      session.finishedAt = undefined;
+      await persistSession(session);
+      setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+      return;
     }
     session.status = 'done';
     session.finishedAt = nowIso();
@@ -1564,13 +1760,23 @@ export function useScraperEngine() {
       if (gained === 0) stagnantRounds++;
       else stagnantRounds = 0;
       if (stagnantRounds >= 3) {
-        session.status = 'done';
-        session.finishedAt = nowIso();
-        await persistSession(session);
-        setRunMessage((tr) => tr('messages.finishedSaved', { rows: tr('units.row', { count: session.totals.rowsSaved }) }));
+        if (session.config.detail?.enabled) {
+          session.status = 'done';
+          session.phase = 'details';
+          session.lastError = undefined;
+          session.finishedAt = undefined;
+          await persistSession(session);
+          setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+        } else {
+          session.status = 'done';
+          session.finishedAt = nowIso();
+          await persistSession(session);
+          setRunMessage((tr) => tr('messages.finishedSaved', { rows: tr('units.row', { count: session.totals.rowsSaved }) }));
+        }
         return;
       }
 
+      await logScrapeEvent(session.id, 'info', 'scroll.request', 'Scroll next batch', { tabId, pageIndex });
       const nextRes = (await browser.runtime.sendMessage({
         type: 'DASHBOARD_SCROLL_NEXT',
         tabId,
@@ -1578,6 +1784,7 @@ export function useScraperEngine() {
         itemDna: session.config.itemDna,
         timeoutMs: session.config.config.timeoutMs
       })) as DashboardNextResponse;
+      await logScrapeEvent(session.id, nextRes.ok ? 'info' : 'error', 'scroll.response', 'Scroll next result', nextRes.ok ? nextRes.value : { error: nextRes.error });
       if (!nextRes.ok) {
         if (isTabGoneError(nextRes.error) || tabLostRef.current) throw new Error(nextRes.error);
         throw new Error(nextRes.error);
@@ -1591,6 +1798,15 @@ export function useScraperEngine() {
       pageIndex++;
       const jitter = session.config.config.jitterMs ? Math.floor(Math.random() * session.config.config.jitterMs) : 0;
       await interruptibleSleep(session.config.config.delayMs + jitter);
+    }
+    if (session.config.detail?.enabled) {
+      session.status = 'done';
+      session.phase = 'details';
+      session.lastError = undefined;
+      session.finishedAt = undefined;
+      await persistSession(session);
+      setRunMessage(`List phase done. ${session.totals.rowsSaved} rows saved. Starting detail pages...`);
+      return;
     }
     session.status = 'done';
     session.finishedAt = nowIso();
@@ -1771,9 +1987,9 @@ export function useScraperEngine() {
       session.status === 'paused' &&
       (opts?.forceResume || tabClosedPaused || blockedPaused || sessionMatchesCurrent(session, currentPreviewRef.current));
     if (canResume && session) {
-      if (draftFieldsRef.current.length > 0) {
-        session.config.fields = draftFieldsRef.current.map((f) => ({ ...f }));
-      } else if (session.config.fields.length > 0) {
+      // Preserve the paused session's schema. Auto-inspect/preview changes must
+      // not rewrite a session that already has saved rows/checkpoints.
+      if (session.config.fields.length > 0) {
         const restoredFields = session.config.fields.map((f) => ({ ...f }));
         draftFieldsRef.current = restoredFields;
         setDraftFields(restoredFields);
@@ -1802,6 +2018,8 @@ export function useScraperEngine() {
         });
       }
       await ensureExportFiles(session);
+      // Rebuild exports from DB on resume so OPFS files match current rows (important for detail runs).
+      await rebuildExportFiles(session).catch(() => {});
       await loadSeenKeys(session.id);
     } else {
       const config = getConfigFromUi();
@@ -1835,11 +2053,22 @@ export function useScraperEngine() {
     const isIncognitoTab = Boolean(tab?.incognito) || (opts?.tabId != null && sandboxTabIdRef.current === opts.tabId);
     const useSandbox = (!opts?.tabId && extensionSettingsRef.current.sandboxIncognito && !(tab?.incognito))
       || (opts?.tabId != null && sandboxTabIdRef.current === opts.tabId);
+    // Close stale sandbox tab when resuming on a different tab.
+    if (sandboxTabIdRef.current !== null && sandboxTabIdRef.current !== runTabId) {
+      await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current }).catch(() => {});
+      sandboxTabIdRef.current = null;
+    }
 
     if (useSandbox && opts?.tabId == null) {
       if (sandboxTabIdRef.current !== null) {
-        runTabId = sandboxTabIdRef.current;
-      } else {
+        try {
+          await browser.tabs.get(sandboxTabIdRef.current);
+          runTabId = sandboxTabIdRef.current;
+        } catch {
+          sandboxTabIdRef.current = null;
+        }
+      }
+      if (sandboxTabIdRef.current === null) {
         setConn('connecting', (tr) => tr('connection.startingIncognito'));
         setRunMessage((tr) => tr('messages.openingIncognito'));
         const sandboxUrl = session.currentUrl || session.config.startUrl;
@@ -1865,10 +2094,20 @@ export function useScraperEngine() {
     await persistSession(session);
     setRunMessage((tr) => tr(useSandbox ? 'messages.scrapingIncognito' : 'messages.scrapingStarted'));
     setConn('connecting', (tr) => tr(useSandbox ? 'connection.incognito' : 'connection.scraping'));
+    await logScrapeEvent(session.id, 'info', 'run.start', 'Scrape job started/resumed', {
+      sessionId: session.id,
+      mode: session.config.mode,
+      phase: session.phase ?? 'list',
+      startUrl: session.config.startUrl,
+      currentUrl: session.currentUrl,
+      useSandbox,
+      config: session.config
+    });
 
     setIsRunning(true);
     setElapsedSeconds(0);
     runTabIdRef.current = runTabId;
+    activeRunSessionIdRef.current = session.id;
     const startedAtMs = Date.now();
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
     elapsedTimerRef.current = setInterval(() => {
@@ -1892,19 +2131,37 @@ export function useScraperEngine() {
           }
         }
       } catch (error) {
-        if (tabLostRef.current || isTabGoneError(error)) {
+        if (error instanceof RunInterruptedError) {
+          if (error.kind === 'tab-lost') {
+            tabLostRef.current = true;
+            await logScrapeEvent(session.id, 'warn', 'run.paused_tab_closed', 'Tab closed; run paused', { reason: error.message });
+            await markPausedForTabClosed(session, error);
+          } else {
+            await handleInterrupt(session, error.kind);
+          }
+        } else if (tabLostRef.current || isTabGoneError(error)) {
           tabLostRef.current = true;
+          await logScrapeEvent(session.id, 'warn', 'run.paused_tab_closed', 'Tab closed; run paused', {
+            error: error instanceof Error ? error.message : String(error)
+          });
           await markPausedForTabClosed(session, error);
         } else {
           const msg = formatRuntimeError(i18nInstance.t, error instanceof Error ? error.message : String(error));
           session.status = 'error';
           session.lastError = msg;
           await persistSession(session);
+          await logScrapeEvent(session.id, 'error', 'run.error', 'Run failed', { error: msg, totals: session.totals });
           setRunMessage((tr) => tr('messages.runFailed', { error: msg }));
           setConn('error', (tr) => tr('connection.error'));
           playNotification();
         }
       } finally {
+        await logScrapeEvent(session.id, 'info', 'run.end', 'Run loop ended', {
+          status: session.status,
+          phase: session.phase ?? 'list',
+          totals: session.totals,
+          lastError: session.lastError ?? null
+        });
         if (elapsedTimerRef.current) {
           clearInterval(elapsedTimerRef.current);
           elapsedTimerRef.current = undefined;
@@ -1914,6 +2171,7 @@ export function useScraperEngine() {
           sandboxTabIdRef.current = null;
         }
         runTabIdRef.current = null;
+        activeRunSessionIdRef.current = null;
         runLoopRef.current = null;
         setIsRunning(false);
         if (session.status === 'paused' && (tabLostRef.current || session.lastError === TAB_CLOSED_MARKER || session.lastError?.startsWith(BLOCKED_MARKER_PREFIX))) {
@@ -1958,6 +2216,20 @@ export function useScraperEngine() {
     const session = activeSessionRef.current;
     if (!session || session.status !== 'paused' || isRunning) return;
     if (recovery?.reason === 'blocked') {
+      // If the run was using a sandbox/incognito tab, resume on that same tab.
+      if (sandboxTabIdRef.current !== null) {
+        try {
+          const sandboxTab = await browser.tabs.get(sandboxTabIdRef.current);
+          if (sandboxTab?.id) {
+            setRecovery(null);
+            setRunMessage((tr) => tr('messages.resumingAfterBlock'));
+            await startOrResumeRun({ tabId: sandboxTab.id, initialUrl: sandboxTab.url || session.currentUrl || session.config.startUrl, forceResume: true });
+            return;
+          }
+        } catch {
+          sandboxTabIdRef.current = null;
+        }
+      }
       await refreshActiveTab();
       const tab = activeTabRef.current;
       if (!tab) {
@@ -1971,8 +2243,13 @@ export function useScraperEngine() {
     }
 
     const resumeUrl = recovery?.resumeUrl || session.currentUrl || session.config.startUrl;
-    const useSandbox = extensionSettingsRef.current.sandboxIncognito;
+    const useSandbox = extensionSettingsRef.current.sandboxIncognito || sandboxTabIdRef.current !== null;
     setRunMessage((tr) => tr('messages.reopeningTab'));
+    // Close stale sandbox tab before opening a replacement.
+    if (useSandbox && sandboxTabIdRef.current !== null) {
+      await browser.runtime.sendMessage({ type: 'DASHBOARD_CLOSE_TAB', tabId: sandboxTabIdRef.current }).catch(() => {});
+      sandboxTabIdRef.current = null;
+    }
     const res = (await browser.runtime.sendMessage(
       useSandbox
         ? { type: 'DASHBOARD_OPEN_SANDBOX_TAB', url: resumeUrl }
@@ -2107,6 +2384,55 @@ export function useScraperEngine() {
     setRunMessage((tr) => tr('messages.exportedExcel', { rows: tr('units.row', { count: rows.length }) }));
   }, [getExportPayload, setRunMessage]);
 
+  const downloadLogs = useCallback(async (): Promise<string> => {
+    try {
+      let session = activeSessionRef.current;
+      if (!session) {
+        const sessions = await getAllSessions();
+        session = sessions[0] ?? null;
+      }
+      if (!session) {
+        const msg = 'No scrape session found for logs.';
+        setRunMessage(msg);
+        return msg;
+      }
+      const logs = await getSessionLogs(session.id);
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        session: {
+          id: session.id,
+          name: session.config.name,
+          status: session.status,
+          phase: session.phase ?? 'list',
+          startUrl: session.config.startUrl,
+          currentUrl: session.currentUrl,
+          totals: session.totals,
+          config: session.config,
+          createdAt: session.createdAt,
+          updatedAt: session.updatedAt,
+          startedAt: session.startedAt,
+          finishedAt: session.finishedAt,
+          lastError: session.lastError ?? null
+        },
+        logs
+      };
+      downloadBlob(
+        `openscrape-${session.id}-logs.json`,
+        new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+      );
+      const msg = logs.length > 0
+        ? `Downloaded ${logs.length} log entries.`
+        : 'Downloaded log file (0 entries). Enable detailed logging before a run to capture logs.';
+      setRunMessage(msg);
+      return msg;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('[OpenScrape] downloadLogs failed', error);
+      setRunMessage(`Could not download logs: ${msg}`);
+      throw error instanceof Error ? error : new Error(msg);
+    }
+  }, [setRunMessage]);
+
   const copyAll = useCallback(async () => {
     const payload = await getExportPayload();
     if (!payload) return;
@@ -2205,6 +2531,7 @@ export function useScraperEngine() {
     exportCsv,
     exportXlsx,
     exportJsonl,
-    copyAll
+    copyAll,
+    downloadLogs
   };
 }

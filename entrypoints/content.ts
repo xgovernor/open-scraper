@@ -173,7 +173,11 @@ function onClick(event: MouseEvent) {
 }
 
 function startPicker(mode: 'item' | 'next' = 'item', promptText?: string) {
-  if (pickerActive) stopPicker();
+  if (pickerActive) {
+    const oldMode = pickerMode;
+    stopPicker();
+    sendResult({ type: 'CONTENT_PICKER_RESULT', ok: false, mode: oldMode, error: 'Picker replaced by a new picker request.' });
+  }
   pickerActive = true;
   pickerMode = mode;
   ensureOverlay(
@@ -454,6 +458,43 @@ export default defineContentScript({
       }
       if (message?.type === 'CONTENT_SCROLL_NEXT') {
         return scrollNext(message.itemSelector, message.itemDna, message.timeoutMs);
+      }
+      if (message?.type === 'CONTENT_GET_NETWORK_LOG') {
+        try {
+          const nav = (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]).map((e) => ({
+            name: e.name,
+            url: e.name,
+            initiatorType: e.initiatorType || 'navigation',
+            startTime: e.startTime,
+            duration: e.duration,
+            transferSize: e.transferSize,
+            encodedBodySize: e.encodedBodySize,
+            decodedBodySize: e.decodedBodySize,
+            responseStatus: (e as any).responseStatus,
+            nextHopProtocol: e.nextHopProtocol,
+            type: e.type
+          }));
+          const resources = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .slice(-500)
+            .map((e) => ({
+              name: e.name,
+              url: e.name,
+              initiatorType: e.initiatorType,
+              startTime: e.startTime,
+              duration: e.duration,
+              transferSize: e.transferSize,
+              encodedBodySize: e.encodedBodySize,
+              decodedBodySize: e.decodedBodySize,
+              responseStatus: (e as any).responseStatus,
+              nextHopProtocol: e.nextHopProtocol
+            }));
+          return Promise.resolve({
+            ok: true,
+            value: { url: location.href, title: document.title || location.href, entries: [...nav, ...resources] }
+          });
+        } catch (error) {
+          return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
       }
       return;
     });

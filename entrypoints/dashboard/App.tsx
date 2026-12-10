@@ -116,6 +116,7 @@ export const App: React.FC = () => {
         onUpdate={engine.updateExtensionSettings}
         onReset={engine.resetExtensionSettings}
         onClearHistory={engine.clearHistory}
+        onDownloadLogs={engine.downloadLogs}
         onOpenExtensionSettings={() => void engine.openExtensionSettings()}
       />
     </div>

@@ -1192,10 +1192,16 @@ function resolveElement(
   field: FieldDef,
   selectors: string[]
 ): Element | null {
+  const scopes: ParentNode[] = [];
+  if (root) scopes.push(root);
+  // Only fall back to the full document when there is no scoped content root.
+  // A scoped root means we detected an article/content container; searching the
+  // whole document would leak unrelated nav/sidebar/footer values.
+  if (!root || root === doc.body || root === doc.documentElement) scopes.push(doc);
+
   for (const selector of selectors) {
-    let candidates: Element[] = [];
-    for (const scope of [root, doc]) {
-      if (!scope) continue;
+    const candidates: Element[] = [];
+    for (const scope of scopes) {
       try {
         const el = scope.querySelector(selector);
         if (el) candidates.push(el);

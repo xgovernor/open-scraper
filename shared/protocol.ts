@@ -17,6 +17,7 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_EXTRACT_DETAIL_PAGE'; tabId: number; fields: FieldDef[] }
   | { type: 'DASHBOARD_CLICK_NEXT'; tabId: number; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
   | { type: 'DASHBOARD_SCROLL_NEXT'; tabId: number; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
+  | { type: 'DASHBOARD_GET_NETWORK_LOG'; tabId: number }
   | { type: 'DASHBOARD_SAVE_DRAFT'; draft: SessionDraft }
   | { type: 'DASHBOARD_GET_DRAFT' }
   | { type: 'DASHBOARD_GET_SETTINGS' }
@@ -25,6 +26,21 @@ export type DashboardToBackgroundMessage =
   | { type: 'DASHBOARD_OPEN_SANDBOX_TAB'; url: string }
   | { type: 'DASHBOARD_CLOSE_TAB'; tabId: number }
   | { type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' };
+
+export interface NetworkLogEntry {
+  name: string;
+  url: string;
+  initiatorType: string;
+  method?: string;
+  startTime: number;
+  duration: number;
+  transferSize?: number;
+  encodedBodySize?: number;
+  decodedBodySize?: number;
+  responseStatus?: number;
+  nextHopProtocol?: string;
+  type?: string;
+}
 
 export type BackgroundToContentMessage =
   | { type: 'CONTENT_PING' }
@@ -38,7 +54,8 @@ export type BackgroundToContentMessage =
   | { type: 'CONTENT_EXTRACT_DETAIL_PAGE'; fields: FieldDef[] }
   | { type: 'CONTENT_PAGE_SNAPSHOT'; itemSelector: string; itemDna?: ContainerDna }
   | { type: 'CONTENT_CLICK_NEXT'; nextSelector: string; nextDna?: ElementDna; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
-  | { type: 'CONTENT_SCROLL_NEXT'; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number };
+  | { type: 'CONTENT_SCROLL_NEXT'; itemSelector: string; itemDna?: ContainerDna; timeoutMs: number }
+  | { type: 'CONTENT_GET_NETWORK_LOG' };
 
 export type ContentToBackgroundResponse = {
   type: 'CONTENT_PONG';
@@ -69,6 +86,7 @@ export type DashboardExtractPageResponse = Result<{ extraction: PageExtraction; 
 export type DashboardSuggestDetailFieldsResponse = Result<{ fields: FieldDef[]; pageUrl: string; pageTitle: string; blocked?: string }>;
 export type DashboardExtractDetailPageResponse = Result<{ extraction: { url: string; title: string; row: ScrapedRow }; blocked?: string }>;
 export type DashboardNextResponse = Result<{ changed: boolean; blocked?: string; url: string }>;
+export type DashboardNetworkLogResponse = Result<{ entries: NetworkLogEntry[]; url: string; title: string }>;
 export type DashboardSaveDraftResponse = Result<{ saved: true }>;
 export type DashboardGetDraftResponse = Result<{ draft: SessionDraft | null }>;
 export type DashboardGetSettingsResponse = Result<{ settings: ExtensionSettings }>;
