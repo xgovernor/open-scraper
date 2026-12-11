@@ -49,71 +49,40 @@ const SETTINGS_TABS: readonly SettingsTabId[] = [
   'data'
 ];
 
-function renderNavIcon(tabId: SettingsTabId): React.ReactNode {
-  switch (tabId) {
-    case 'general':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <line x1="4" y1="6" x2="20" y2="6" />
-          <circle cx="9" cy="6" r="2" fill="currentColor" />
-          <line x1="4" y1="12" x2="20" y2="12" />
-          <circle cx="15" cy="12" r="2" fill="currentColor" />
-          <line x1="4" y1="18" x2="20" y2="18" />
-          <circle cx="11" cy="18" r="2" fill="currentColor" />
-        </svg>
-      );
-    case 'appearance':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-        </svg>
-      );
-    case 'scraping':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-        </svg>
-      );
-    case 'ai':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="7" y="7" width="10" height="10" rx="2" />
-          <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" />
-        </svg>
-      );
-    case 'export':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-      );
-    case 'logs':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <polyline points="4 17 10 11 4 5" />
-          <line x1="12" y1="19" x2="20" y2="19" />
-        </svg>
-      );
-    case 'data':
-      return (
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <ellipse cx="12" cy="5" rx="8" ry="3" />
-          <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
-          <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
-        </svg>
-      );
-  }
-}
-
 function formatLogTime(ts: string): string {
   const date = new Date(ts);
   if (Number.isNaN(date.getTime())) return ts;
-  return date.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return date.toLocaleTimeString([], {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
 }
+
+interface ToggleRowProps {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+const ToggleRow: React.FC<ToggleRowProps> = ({ label, description, checked, onChange }) => (
+  <label className="v-toggle-row">
+    <span className="v-toggle-copy">
+      <span className="v-toggle-label">{label}</span>
+      {description && <span className="v-toggle-desc">{description}</span>}
+    </span>
+    <span className={`v-switch${checked ? ' is-on' : ''}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="v-switch-thumb" aria-hidden="true" />
+    </span>
+  </label>
+);
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   open,
@@ -142,7 +111,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [confirmClear, setConfirmClear] = useState(false);
   const [logsStatus, setLogsStatus] = useState<string | null>(null);
 
-  // Logs tab state
   const [logSessions, setLogSessions] = useState<SessionState[]>([]);
   const [selectedLogSessionId, setSelectedLogSessionId] = useState<string>('');
   const [logEntries, setLogEntries] = useState<ScrapeLogEntry[]>([]);
@@ -224,162 +192,132 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       title={t('settings.title')}
       ariaLabel={t('settings.title')}
       onClose={onClose}
-      initialHeightVh={82}
+      initialHeightVh={84}
       minHeightPx={380}
       bodyClassName="settings-drawer-body"
       headerActions={
-        <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onReset}>
           {t('settings.resetDefaults')}
         </button>
       }
     >
-      <div className="settings-sidebar-layout">
-        <nav
-          className="settings-sidebar"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label={t('settings.tabsAria')}
-        >
-          {SETTINGS_TABS.map((tabId, index) => {
-            const isActive = activeTab === tabId;
-            return (
-              <button
-                key={tabId}
-                id={`settings-tab-${tabId}`}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                aria-controls={`settings-panel-${tabId}`}
-                tabIndex={isActive ? 0 : -1}
-                className={`settings-nav-item${isActive ? ' is-active' : ''}`}
-                onClick={() => setActiveTab(tabId)}
-                onKeyDown={(e) => handleTabKeyDown(e, index)}
-              >
-                <span className="settings-nav-icon">{renderNavIcon(tabId)}</span>
-                <span className="settings-nav-label">{t(`settings.tabs.${tabId}`)}</span>
-                {tabId === 'logs' && typeof storageSummary.logs === 'number' && storageSummary.logs > 0 && (
-                  <span className="settings-nav-count tabular-nums">{storageSummary.logs}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+      <div className="v-settings-scroll">
+        <div className="v-settings-shell">
+          <nav
+            className="v-settings-nav"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={t('settings.tabsAria')}
+          >
+            {SETTINGS_TABS.map((tabId, index) => {
+              const isActive = activeTab === tabId;
+              return (
+                <button
+                  key={tabId}
+                  id={`settings-tab-${tabId}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`settings-panel-${tabId}`}
+                  tabIndex={isActive ? 0 : -1}
+                  className={`v-nav-link${isActive ? ' is-active' : ''}`}
+                  onClick={() => setActiveTab(tabId)}
+                  onKeyDown={(e) => handleTabKeyDown(e, index)}
+                >
+                  {t(`settings.tabs.${tabId}`)}
+                </button>
+              );
+            })}
+          </nav>
 
-        <div
-          id={`settings-panel-${activeTab}`}
-          role="tabpanel"
-          aria-labelledby={`settings-tab-${activeTab}`}
-          className="settings-content"
-        >
-          <header className="settings-panel-header">
-            <h3 className="settings-panel-title">{t(`settings.tabs.${activeTab}`)}</h3>
-            <p className="settings-panel-desc">{t(`settings.tabDescriptions.${activeTab}`)}</p>
-          </header>
-
-          {activeTab === 'general' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.inspectionGroup')}</h4>
-                <div className="settings-check-grid">
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.autoInspectOnOpen}
-                      onChange={(e) => onUpdate({ autoInspectOnOpen: e.target.checked })}
-                    />
-                    <span>{t('settings.autoInspectOnOpen')}</span>
-                  </label>
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.highlightOnInspect}
-                      onChange={(e) => onUpdate({ highlightOnInspect: e.target.checked })}
-                    />
-                    <span>{t('settings.highlightOnInspect')}</span>
-                  </label>
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.autoDetectNext}
-                      onChange={(e) => onUpdate({ autoDetectNext: e.target.checked })}
-                    />
-                    <span>{t('settings.autoDetectNext')}</span>
-                  </label>
-                  <div className="setting-check-stack">
-                    <label className="setting-check">
-                      <input
-                        type="checkbox"
-                        checked={settings.skipAdAnalyticsFrames !== false}
-                        onChange={(e) => onUpdate({ skipAdAnalyticsFrames: e.target.checked })}
+          <div
+            id={`settings-panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`settings-tab-${activeTab}`}
+            className="v-settings-main"
+          >
+            {activeTab === 'general' && (
+              <>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.inspectionGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.tabDescriptions.general')}</p>
+                    <div className="v-toggle-list">
+                      <ToggleRow
+                        label={t('settings.autoInspectOnOpen')}
+                        checked={settings.autoInspectOnOpen}
+                        onChange={(checked) => onUpdate({ autoInspectOnOpen: checked })}
                       />
-                      <span>{t('settings.skipAdAnalyticsFrames')}</span>
-                    </label>
-                    <span className="muted small setting-subhint">
-                      {t('settings.skipAdAnalyticsFramesHint')}
-                    </span>
+                      <ToggleRow
+                        label={t('settings.highlightOnInspect')}
+                        checked={settings.highlightOnInspect}
+                        onChange={(checked) => onUpdate({ highlightOnInspect: checked })}
+                      />
+                      <ToggleRow
+                        label={t('settings.autoDetectNext')}
+                        checked={settings.autoDetectNext}
+                        onChange={(checked) => onUpdate({ autoDetectNext: checked })}
+                      />
+                      <ToggleRow
+                        label={t('settings.skipAdAnalyticsFrames')}
+                        description={t('settings.skipAdAnalyticsFramesHint')}
+                        checked={settings.skipAdAnalyticsFrames !== false}
+                        onChange={(checked) => onUpdate({ skipAdAnalyticsFrames: checked })}
+                      />
+                    </div>
                   </div>
-                </div>
-                <label className="setting-field setting-field-narrow">
-                  <span>{t('settings.previewRowLimit')}</span>
-                  <select
-                    className="select"
-                    value={settings.maxPreviewRows}
-                    onChange={(e) => onUpdate({ maxPreviewRows: Number(e.target.value) })}
-                  >
-                    <option value={25}>{t('settings.previewRowsOption', { count: 25 })}</option>
-                    <option value={50}>{t('settings.previewRowsOption', { count: 50 })}</option>
-                    <option value={100}>{t('settings.previewRowsOption', { count: 100 })}</option>
-                    <option value={250}>{t('settings.previewRowsOption', { count: 250 })}</option>
-                  </select>
-                </label>
-              </section>
-            </div>
-          )}
+                </section>
 
-          {activeTab === 'appearance' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.themeGroup')}</h4>
-                <div className="theme-choice-grid" role="radiogroup" aria-label={t('settings.themeGroup')}>
-                  {(['light', 'dark'] as const).map((mode) => {
-                    const selected = currentTheme === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`theme-choice-card${selected ? ' is-selected' : ''}`}
-                        onClick={() => onUpdate({ theme: mode })}
-                      >
-                        <div className={`theme-preview theme-preview-${mode}`} aria-hidden="true">
-                          <span className="theme-preview-bar" />
-                          <span className="theme-preview-rows">
-                            <span />
-                            <span />
-                          </span>
-                        </div>
-                        <div className="theme-choice-meta">
-                          <span className="theme-choice-title">
-                            {mode === 'light' ? t('settings.themeLight') : t('settings.themeDark')}
-                          </span>
-                          <span className="muted small">
-                            {mode === 'light' ? t('settings.themeLightHint') : t('settings.themeDarkHint')}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="settings-group">
-                <h4>{t('settings.languageGroup')}</h4>
-                <div className="setting-lang-row">
-                  <label className="setting-field">
-                    <span>{t('settings.languageLabel')}</span>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.previewRowLimit')}</h3>
+                    <p className="v-card-desc">{t('settings.previewRowLimitHint')}</p>
                     <select
-                      className="select"
+                      className="select v-field-sm"
+                      aria-label={t('settings.previewRowLimit')}
+                      value={settings.maxPreviewRows}
+                      onChange={(e) => onUpdate({ maxPreviewRows: Number(e.target.value) })}
+                    >
+                      <option value={25}>{t('settings.previewRowsOption', { count: 25 })}</option>
+                      <option value={50}>{t('settings.previewRowsOption', { count: 50 })}</option>
+                      <option value={100}>{t('settings.previewRowsOption', { count: 100 })}</option>
+                      <option value={250}>{t('settings.previewRowsOption', { count: 250 })}</option>
+                    </select>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeTab === 'appearance' && (
+              <>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.themeGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.tabDescriptions.appearance')}</p>
+                    <div className="v-segmented" role="radiogroup" aria-label={t('settings.themeGroup')}>
+                      {(['light', 'dark'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="radio"
+                          aria-checked={currentTheme === mode}
+                          className={`v-segmented-btn${currentTheme === mode ? ' is-active' : ''}`}
+                          onClick={() => onUpdate({ theme: mode })}
+                        >
+                          {mode === 'light' ? t('settings.themeLight') : t('settings.themeDark')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.languageGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.languageLabel')}</p>
+                    <select
+                      className="select v-field-md"
+                      aria-label={t('settings.languageLabel')}
                       value={settings.language}
                       onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
                     >
@@ -390,150 +328,144 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         </option>
                       ))}
                     </select>
-                  </label>
-                  <span className="muted small">{t('settings.languageHint')}</span>
-                </div>
-              </section>
-            </div>
-          )}
+                  </div>
+                  <div className="v-card-footer">
+                    <span className="v-footer-note">{t('settings.languageHint')}</span>
+                  </div>
+                </section>
+              </>
+            )}
 
-          {activeTab === 'scraping' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.crawlGroup')}</h4>
-                <div className="setting-row-3">
-                  <label className="setting-field">
-                    <span>{t('settings.defaultDelay')}</span>
-                    <input
-                      className="input tabular-nums"
-                      type="number"
-                      min={0}
-                      value={settings.defaultDelayMs}
-                      onChange={(e) => onUpdate({ defaultDelayMs: Math.max(0, Number(e.target.value || 0)) })}
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>{t('settings.defaultJitter')}</span>
-                    <input
-                      className="input tabular-nums"
-                      type="number"
-                      min={0}
-                      value={settings.defaultJitterMs}
-                      onChange={(e) => onUpdate({ defaultJitterMs: Math.max(0, Number(e.target.value || 0)) })}
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>{t('settings.defaultTimeout')}</span>
-                    <input
-                      className="input tabular-nums"
-                      type="number"
-                      min={1000}
-                      value={settings.defaultTimeoutMs}
-                      onChange={(e) =>
-                        onUpdate({ defaultTimeoutMs: Math.max(1000, Number(e.target.value || 15000)) })
-                      }
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>{t('settings.defaultMaxRetries')}</span>
-                    <input
-                      className="input tabular-nums"
-                      type="number"
-                      min={0}
-                      value={settings.defaultMaxRetries}
-                      onChange={(e) => onUpdate({ defaultMaxRetries: Math.max(0, Number(e.target.value || 0)) })}
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>{t('settings.defaultConcurrency')}</span>
-                    <input
-                      className="input tabular-nums"
-                      type="number"
-                      min={1}
-                      max={5}
-                      value={settings.defaultConcurrency ?? 1}
-                      onChange={(e) =>
-                        onUpdate({
-                          defaultConcurrency: Math.max(1, Math.min(5, Math.floor(Number(e.target.value || 1))))
-                        })
-                      }
-                    />
-                  </label>
-                </div>
+            {activeTab === 'scraping' && (
+              <>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.pacingGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.tabDescriptions.scraping')}</p>
+                    <div className="v-fields-grid">
+                      <label className="v-field">
+                        <span>{t('settings.defaultDelay')}</span>
+                        <input
+                          className="input tabular-nums"
+                          type="number"
+                          min={0}
+                          value={settings.defaultDelayMs}
+                          onChange={(e) => onUpdate({ defaultDelayMs: Math.max(0, Number(e.target.value || 0)) })}
+                        />
+                      </label>
+                      <label className="v-field">
+                        <span>{t('settings.defaultJitter')}</span>
+                        <input
+                          className="input tabular-nums"
+                          type="number"
+                          min={0}
+                          value={settings.defaultJitterMs}
+                          onChange={(e) => onUpdate({ defaultJitterMs: Math.max(0, Number(e.target.value || 0)) })}
+                        />
+                      </label>
+                      <label className="v-field">
+                        <span>{t('settings.defaultTimeout')}</span>
+                        <input
+                          className="input tabular-nums"
+                          type="number"
+                          min={1000}
+                          value={settings.defaultTimeoutMs}
+                          onChange={(e) =>
+                            onUpdate({ defaultTimeoutMs: Math.max(1000, Number(e.target.value || 15000)) })
+                          }
+                        />
+                      </label>
+                      <label className="v-field">
+                        <span>{t('settings.defaultMaxRetries')}</span>
+                        <input
+                          className="input tabular-nums"
+                          type="number"
+                          min={0}
+                          value={settings.defaultMaxRetries}
+                          onChange={(e) => onUpdate({ defaultMaxRetries: Math.max(0, Number(e.target.value || 0)) })}
+                        />
+                      </label>
+                      <label className="v-field">
+                        <span>{t('settings.defaultConcurrency')}</span>
+                        <input
+                          className="input tabular-nums"
+                          type="number"
+                          min={1}
+                          max={5}
+                          value={settings.defaultConcurrency ?? 1}
+                          onChange={(e) =>
+                            onUpdate({
+                              defaultConcurrency: Math.max(1, Math.min(5, Math.floor(Number(e.target.value || 1))))
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </section>
 
-                <div className="settings-check-grid">
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.blockHeavyAssets !== false}
-                      onChange={(e) => onUpdate({ blockHeavyAssets: e.target.checked })}
-                    />
-                    <span>{t('settings.blockHeavyAssets')}</span>
-                  </label>
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.enableFastFetch !== false}
-                      onChange={(e) => onUpdate({ enableFastFetch: e.target.checked })}
-                    />
-                    <span>{t('settings.enableFastFetch')}</span>
-                  </label>
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.stopOnBlock}
-                      onChange={(e) => onUpdate({ stopOnBlock: e.target.checked })}
-                    />
-                    <span>{t('settings.stopOnBlock')}</span>
-                  </label>
-                  <label className="setting-check">
-                    <input
-                      type="checkbox"
-                      checked={settings.sandboxIncognito}
-                      onChange={(e) => onUpdate({ sandboxIncognito: e.target.checked })}
-                    />
-                    <span>{t('settings.sandboxIncognito')}</span>
-                  </label>
-                </div>
-
-                <div className="setting-hint-row">
-                  <span className={`pill ${incognitoAllowed ? 'pill-connected' : 'pill-connecting'}`}>
-                    {incognitoAllowed ? t('settings.incognitoAllowed') : t('settings.incognitoDisabled')}
-                  </span>
-                  {!incognitoAllowed && (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenExtensionSettings}>
-                      {t('settings.configureExtensions')}
-                    </button>
-                  )}
-                </div>
-              </section>
-            </div>
-          )}
-
-          {activeTab === 'ai' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.aiGroup')}</h4>
-                <label className="setting-check">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.enableBuiltInAiFallback)}
-                    onChange={(e) => onUpdate({ enableBuiltInAiFallback: e.target.checked })}
-                  />
-                  <span>
-                    {t('settings.enableBuiltInAiFallback')}{' '}
-                    <span className="muted small">
-                      ({t(`settings.builtInAiStatus.${builtInAiAvailability}`)})
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.crawlGroup')}</h3>
+                    <div className="v-toggle-list">
+                      <ToggleRow
+                        label={t('settings.blockHeavyAssets')}
+                        checked={settings.blockHeavyAssets !== false}
+                        onChange={(checked) => onUpdate({ blockHeavyAssets: checked })}
+                      />
+                      <ToggleRow
+                        label={t('settings.enableFastFetch')}
+                        checked={settings.enableFastFetch !== false}
+                        onChange={(checked) => onUpdate({ enableFastFetch: checked })}
+                      />
+                      <ToggleRow
+                        label={t('settings.stopOnBlock')}
+                        checked={settings.stopOnBlock}
+                        onChange={(checked) => onUpdate({ stopOnBlock: checked })}
+                      />
+                      <ToggleRow
+                        label={t('settings.sandboxIncognito')}
+                        checked={settings.sandboxIncognito}
+                        onChange={(checked) => onUpdate({ sandboxIncognito: checked })}
+                      />
+                    </div>
+                  </div>
+                  <div className="v-card-footer">
+                    <span className="v-footer-note">
+                      {incognitoAllowed ? t('settings.incognitoAllowed') : t('settings.incognitoDisabled')}
                     </span>
-                  </span>
-                </label>
-                <p className="muted small settings-note">{t('settings.aiPrivacyHint')}</p>
+                    {!incognitoAllowed && (
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={onOpenExtensionSettings}>
+                        {t('settings.configureExtensions')}
+                      </button>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
 
-                {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && (
-                  <div className="setting-hint-row">
+            {activeTab === 'ai' && (
+              <section className="v-card">
+                <div className="v-card-body">
+                  <h3 className="v-card-title">{t('settings.aiGroup')}</h3>
+                  <p className="v-card-desc">{t('settings.aiPrivacyHint')}</p>
+                  <div className="v-toggle-list">
+                    <ToggleRow
+                      label={t('settings.enableBuiltInAiFallback')}
+                      checked={Boolean(settings.enableBuiltInAiFallback)}
+                      onChange={(checked) => onUpdate({ enableBuiltInAiFallback: checked })}
+                    />
+                  </div>
+                </div>
+                <div className="v-card-footer">
+                  <span className="v-footer-note">
+                    {t('settings.aiStatusPrefix')}{' '}
+                    <strong>{t(`settings.builtInAiStatus.${builtInAiAvailability}`)}</strong>
+                  </span>
+                  {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && (
                     <button
                       type="button"
-                      className="btn btn-sm btn-secondary"
+                      className="btn btn-sm btn-primary"
                       disabled={isBuiltInAiDownloading}
                       onClick={onDownloadBuiltInAi}
                     >
@@ -541,249 +473,212 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         ? t('settings.downloadingAiModel', { percent: builtInAiProgress ?? 0 })
                         : t('settings.downloadAiModel')}
                     </button>
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-
-          {activeTab === 'export' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.exportGroup')}</h4>
-                <div className="setting-row-2">
-                  <label className="setting-field">
-                    <span>{t('settings.csvDelimiter')}</span>
-                    <select
-                      className="select"
-                      value={settings.csvDelimiter}
-                      onChange={(e) => onUpdate({ csvDelimiter: e.target.value as CsvDelimiter })}
-                    >
-                      <option value=",">{t('settings.delimiterComma')}</option>
-                      <option value=";">{t('settings.delimiterSemicolon')}</option>
-                      <option value={'\t'}>{t('settings.delimiterTab')}</option>
-                    </select>
-                  </label>
-                  <label className="setting-field">
-                    <span>{t('settings.emptyPlaceholderLabel')}</span>
-                    <input
-                      className="input"
-                      placeholder={t('settings.emptyPlaceholderInput')}
-                      value={settings.emptyCellValue}
-                      onChange={(e) => onUpdate({ emptyCellValue: e.target.value })}
-                    />
-                  </label>
-                </div>
-                <label className="setting-check">
-                  <input
-                    type="checkbox"
-                    checked={settings.csvIncludeBom}
-                    onChange={(e) => onUpdate({ csvIncludeBom: e.target.checked })}
-                  />
-                  <span>{t('settings.csvIncludeBom')}</span>
-                </label>
-                <label className="setting-check">
-                  <input
-                    type="checkbox"
-                    checked={settings.includeSourceUrl}
-                    onChange={(e) => onUpdate({ includeSourceUrl: e.target.checked })}
-                  />
-                  <span>{t('settings.includeSourceUrl')}</span>
-                </label>
-              </section>
-            </div>
-          )}
-
-          {activeTab === 'logs' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.loggingGroup')}</h4>
-                <label className="setting-check">
-                  <input
-                    type="checkbox"
-                    checked={settings.detailedLogging}
-                    onChange={(e) => onUpdate({ detailedLogging: e.target.checked })}
-                  />
-                  <span>{t('settings.detailedLogging')}</span>
-                </label>
-                <span className="muted small">{t('settings.detailedLoggingHint')}</span>
-
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary"
-                    onClick={() => {
-                      setLogsStatus(t('settings.logsDownloading'));
-                      void onDownloadLogs()
-                        .then((msg) => setLogsStatus(msg))
-                        .catch(() => setLogsStatus(t('settings.logsDownloadFailed')));
-                    }}
-                  >
-                    {t('settings.downloadLogs')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    disabled={loadingLogs}
-                    onClick={() => void loadLogs(selectedLogSessionId)}
-                  >
-                    {t('settings.refreshLogs')}
-                  </button>
-                  {selectedLogSessionId && logEntries.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={isRunning}
-                      onClick={() => void handleClearSelectedLogs()}
-                    >
-                      {t('settings.clearSessionLogs')}
-                    </button>
                   )}
-                  {logsStatus && <span className="muted small">{logsStatus}</span>}
                 </div>
               </section>
+            )}
 
-              <section className="settings-group">
-                <div className="logs-viewer-toolbar">
-                  <h4>{t('settings.recentLogsGroup')}</h4>
-                  <div className="logs-viewer-controls">
-                    {logSessions.length > 0 && (
+            {activeTab === 'export' && (
+              <section className="v-card">
+                <div className="v-card-body">
+                  <h3 className="v-card-title">{t('settings.exportGroup')}</h3>
+                  <p className="v-card-desc">{t('settings.tabDescriptions.export')}</p>
+                  <div className="v-fields-grid v-fields-2">
+                    <label className="v-field">
+                      <span>{t('settings.csvDelimiter')}</span>
                       <select
-                        className="select logs-session-select"
-                        aria-label={t('settings.logSessionLabel')}
-                        value={selectedLogSessionId}
-                        onChange={(e) => {
-                          const nextId = e.target.value;
-                          setSelectedLogSessionId(nextId);
-                          void loadLogs(nextId);
-                        }}
+                        className="select"
+                        value={settings.csvDelimiter}
+                        onChange={(e) => onUpdate({ csvDelimiter: e.target.value as CsvDelimiter })}
                       >
-                        {logSessions.map((sess) => (
-                          <option key={sess.id} value={sess.id}>
-                            {sess.config.name || sess.id}
-                          </option>
-                        ))}
+                        <option value=",">{t('settings.delimiterComma')}</option>
+                        <option value=";">{t('settings.delimiterSemicolon')}</option>
+                        <option value={'\t'}>{t('settings.delimiterTab')}</option>
                       </select>
-                    )}
+                    </label>
+                    <label className="v-field">
+                      <span>{t('settings.emptyPlaceholderLabel')}</span>
+                      <input
+                        className="input"
+                        placeholder={t('settings.emptyPlaceholderInput')}
+                        value={settings.emptyCellValue}
+                        onChange={(e) => onUpdate({ emptyCellValue: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <div className="v-toggle-list">
+                    <ToggleRow
+                      label={t('settings.csvIncludeBom')}
+                      checked={settings.csvIncludeBom}
+                      onChange={(checked) => onUpdate({ csvIncludeBom: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.includeSourceUrl')}
+                      checked={settings.includeSourceUrl}
+                      onChange={(checked) => onUpdate({ includeSourceUrl: checked })}
+                    />
+                  </div>
+                </div>
+              </section>
+            )}
 
-                    <div className="logs-level-filters" role="group" aria-label={t('settings.logLevelLabel')}>
-                      {(['all', 'info', 'warn', 'error'] as const).map((level) => (
-                        <button
-                          key={level}
-                          type="button"
-                          className={`logs-level-btn${logLevelFilter === level ? ' is-active' : ''}`}
-                          onClick={() => setLogLevelFilter(level)}
-                        >
-                          {t(`settings.logLevels.${level}`)}
-                        </button>
-                      ))}
+            {activeTab === 'logs' && (
+              <>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.loggingGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.detailedLoggingHint')}</p>
+                    <div className="v-toggle-list">
+                      <ToggleRow
+                        label={t('settings.detailedLogging')}
+                        checked={settings.detailedLogging}
+                        onChange={(checked) => onUpdate({ detailedLogging: checked })}
+                      />
                     </div>
                   </div>
-                </div>
-
-                {loadingLogs ? (
-                  <p className="muted small settings-note">{t('settings.logsLoading')}</p>
-                ) : filteredLogs.length === 0 ? (
-                  <p className="muted small settings-note">{t('settings.logsEmpty')}</p>
-                ) : (
-                  <div className="logs-list-wrap" role="log" aria-live="polite">
-                    <ul className="logs-list">
-                      {filteredLogs.map((entry) => (
-                        <li key={entry.id} className={`log-entry-row log-level-${entry.level}`}>
-                          <span className="log-entry-time tabular-nums">{formatLogTime(entry.ts)}</span>
-                          <span className={`log-entry-level log-level-tag-${entry.level}`}>
-                            {entry.level.toUpperCase()}
-                          </span>
-                          <span className="log-entry-event">{entry.event}</span>
-                          <span className="log-entry-msg" title={entry.message}>
-                            {entry.message}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
-
-          {activeTab === 'data' && (
-            <div className="settings-stack">
-              <section className="settings-group">
-                <h4>{t('settings.storageGroup')}</h4>
-                <p className="muted small settings-note">
-                  <Trans
-                    i18nKey="settings.storageSummary"
-                    values={{
-                      sessions: storageSummary.sessions,
-                      sessionLabel: t('units.sessionWord', { count: storageSummary.sessions }),
-                      rows: storageSummary.rows,
-                      rowLabel: t('units.rowWord', { count: storageSummary.rows })
-                    }}
-                    components={{ strong: <strong /> }}
-                  />
-                </p>
-                {typeof storageSummary.logs === 'number' && storageSummary.logs > 0 && (
-                  <p className="muted small settings-note tabular-nums">
-                    {t('settings.logsSummary', { count: storageSummary.logs })}
-                  </p>
-                )}
-                <div className="row-actions">
-                  {!confirmClear ? (
+                  <div className="v-card-footer">
+                    <span className="v-footer-note tabular-nums">
+                      {logsStatus || t('settings.logsSummary', { count: storageSummary.logs ?? 0 })}
+                    </span>
                     <button
                       type="button"
                       className="btn btn-sm btn-secondary"
-                      disabled={isRunning || (storageSummary.sessions === 0 && storageSummary.rows === 0)}
-                      onClick={() => setConfirmClear(true)}
+                      onClick={() => {
+                        setLogsStatus(t('settings.logsDownloading'));
+                        void onDownloadLogs()
+                          .then((msg) => setLogsStatus(msg))
+                          .catch(() => setLogsStatus(t('settings.logsDownloadFailed')));
+                      }}
                     >
-                      {t('settings.clearHistory')}
+                      {t('settings.downloadLogs')}
                     </button>
-                  ) : (
-                    <>
+                  </div>
+                </section>
+
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <div className="v-logs-head">
+                      <h3 className="v-card-title">{t('settings.recentLogsGroup')}</h3>
+                      <div className="v-logs-controls">
+                        {logSessions.length > 0 && (
+                          <select
+                            className="select v-logs-session"
+                            aria-label={t('settings.logSessionLabel')}
+                            value={selectedLogSessionId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSelectedLogSessionId(nextId);
+                              void loadLogs(nextId);
+                            }}
+                          >
+                            {logSessions.map((sess) => (
+                              <option key={sess.id} value={sess.id}>
+                                {sess.config.name || sess.id}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <div className="v-segmented v-segmented-sm" role="group" aria-label={t('settings.logLevelLabel')}>
+                          {(['all', 'info', 'warn', 'error'] as const).map((level) => (
+                            <button
+                              key={level}
+                              type="button"
+                              className={`v-segmented-btn${logLevelFilter === level ? ' is-active' : ''}`}
+                              onClick={() => setLogLevelFilter(level)}
+                            >
+                              {t(`settings.logLevels.${level}`)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {loadingLogs ? (
+                      <p className="v-card-desc v-empty-note">{t('settings.logsLoading')}</p>
+                    ) : filteredLogs.length === 0 ? (
+                      <p className="v-card-desc v-empty-note">{t('settings.logsEmpty')}</p>
+                    ) : (
+                      <div className="v-logs-box" role="log" aria-live="polite">
+                        <ul className="logs-list">
+                          {filteredLogs.map((entry) => (
+                            <li key={entry.id} className="log-entry-row">
+                              <span className="log-entry-time tabular-nums">{formatLogTime(entry.ts)}</span>
+                              <span className={`log-entry-level log-level-tag-${entry.level}`}>
+                                {entry.level.toUpperCase()}
+                              </span>
+                              <span className="log-entry-event">{entry.event}</span>
+                              <span className="log-entry-msg" title={entry.message}>
+                                {entry.message}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                  <div className="v-card-footer">
+                    <span className="v-footer-note tabular-nums">
+                      {t('settings.logsShowing', { count: filteredLogs.length })}
+                    </span>
+                    <div className="v-footer-actions">
                       <button
                         type="button"
-                        className="btn btn-sm btn-danger"
-                        disabled={isRunning}
-                        onClick={() => {
-                          void onClearHistory().then(() => setConfirmClear(false));
-                        }}
+                        className="btn btn-sm btn-ghost"
+                        disabled={loadingLogs}
+                        onClick={() => void loadLogs(selectedLogSessionId)}
                       >
-                        {t('settings.confirmClear')}
+                        {t('settings.refreshLogs')}
                       </button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmClear(false)}>
-                        {t('settings.cancel')}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </section>
+                      {selectedLogSessionId && logEntries.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          disabled={isRunning}
+                          onClick={() => void handleClearSelectedLogs()}
+                        >
+                          {t('settings.clearSessionLogs')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
 
-              <section className="settings-group">
-                <h4>{t('settings.siteAccessGroup')}</h4>
-                <p className="muted small settings-note">{t('settings.siteAccessHint')}</p>
-                {grantedOrigins.length === 0 ? (
-                  <p className="muted small settings-note">{t('settings.siteAccessEmpty')}</p>
-                ) : (
-                  <>
-                    <ul className="site-access-list">
-                      {grantedOrigins.map((origin) => (
-                        <li key={origin} className="site-access-row">
-                          <span className="site-access-origin" title={origin}>
-                            {origin.replace(/\/\*$/, '')}
-                          </span>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost"
-                            disabled={isRunning}
-                            aria-label={t('settings.revokeOriginAria', { origin })}
-                            onClick={() => onRevokeOrigin(origin)}
-                          >
-                            {t('settings.revokeOrigin')}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="row-actions">
+            {activeTab === 'data' && (
+              <>
+                <section className="v-card">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.siteAccessGroup')}</h3>
+                    <p className="v-card-desc">{t('settings.siteAccessHint')}</p>
+                    {grantedOrigins.length === 0 ? (
+                      <p className="v-empty-inline">{t('settings.siteAccessEmpty')}</p>
+                    ) : (
+                      <ul className="v-origin-list">
+                        {grantedOrigins.map((origin) => (
+                          <li key={origin} className="v-origin-row">
+                            <span className="site-access-origin" title={origin}>
+                              {origin.replace(/\/\*$/, '')}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              disabled={isRunning}
+                              aria-label={t('settings.revokeOriginAria', { origin })}
+                              onClick={() => onRevokeOrigin(origin)}
+                            >
+                              {t('settings.revokeOrigin')}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {grantedOrigins.length > 0 && (
+                    <div className="v-card-footer">
+                      <span className="v-footer-note tabular-nums">
+                        {t('settings.grantedOriginsCount', { count: grantedOrigins.length })}
+                      </span>
                       <button
                         type="button"
                         className="btn btn-sm btn-secondary"
@@ -793,11 +688,64 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         {t('settings.revokeAllOrigins')}
                       </button>
                     </div>
-                  </>
-                )}
-              </section>
-            </div>
-          )}
+                  )}
+                </section>
+
+                <section className="v-card v-card-danger">
+                  <div className="v-card-body">
+                    <h3 className="v-card-title">{t('settings.storageGroup')}</h3>
+                    <p className="v-card-desc">
+                      <Trans
+                        i18nKey="settings.storageSummary"
+                        values={{
+                          sessions: storageSummary.sessions,
+                          sessionLabel: t('units.sessionWord', { count: storageSummary.sessions }),
+                          rows: storageSummary.rows,
+                          rowLabel: t('units.rowWord', { count: storageSummary.rows })
+                        }}
+                        components={{ strong: <strong /> }}
+                      />
+                    </p>
+                  </div>
+                  <div className="v-card-footer v-card-footer-danger">
+                    <span className="v-footer-note">{t('settings.clearHistoryHint')}</span>
+                    <div className="v-footer-actions">
+                      {!confirmClear ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          disabled={isRunning || (storageSummary.sessions === 0 && storageSummary.rows === 0)}
+                          onClick={() => setConfirmClear(true)}
+                        >
+                          {t('settings.clearHistory')}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => setConfirmClear(false)}
+                          >
+                            {t('settings.cancel')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            disabled={isRunning}
+                            onClick={() => {
+                              void onClearHistory().then(() => setConfirmClear(false));
+                            }}
+                          >
+                            {t('settings.confirmClear')}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </BottomDrawer>
