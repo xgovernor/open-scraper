@@ -7,12 +7,22 @@ interface DownloadProgressEvent {
   total?: number;
 }
 
+interface LanguageModelExpectedSpec {
+  type: 'text';
+  languages?: string[];
+}
+
 interface ChromeLanguageModelApi {
-  availability?: (opts?: unknown) => Promise<string>;
+  availability?: (opts?: {
+    expectedInputs?: LanguageModelExpectedSpec[];
+    expectedOutputs?: LanguageModelExpectedSpec[];
+  }) => Promise<string>;
   create?: (opts?: {
     signal?: AbortSignal;
     systemPrompt?: string;
     initialPrompts?: Array<{ role: string; content: string }>;
+    expectedInputs?: LanguageModelExpectedSpec[];
+    expectedOutputs?: LanguageModelExpectedSpec[];
     monitor?: (monitor: EventTarget) => void;
   }) => Promise<{
     prompt: (
@@ -22,6 +32,14 @@ interface ChromeLanguageModelApi {
     destroy?: () => void;
   }>;
 }
+
+const LANGUAGE_MODEL_IO_OPTIONS: {
+  expectedInputs: LanguageModelExpectedSpec[];
+  expectedOutputs: LanguageModelExpectedSpec[];
+} = {
+  expectedInputs: [{ type: 'text', languages: ['en'] }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }]
+};
 
 function getLanguageModelApi(): ChromeLanguageModelApi | null {
   const g = globalThis as unknown as {
@@ -36,7 +54,7 @@ export async function probeBuiltInAiAvailability(): Promise<BuiltInAiAvailabilit
   if (!api?.create) return 'unavailable';
   if (typeof api.availability !== 'function') return 'available';
   try {
-    const status = String(await api.availability()).toLowerCase();
+    const status = String(await api.availability(LANGUAGE_MODEL_IO_OPTIONS)).toLowerCase();
     if (status === 'available' || status === 'readily') return 'available';
     if (status === 'downloadable' || status === 'after-download') return 'downloadable';
     if (status === 'downloading') return 'downloading';
@@ -58,6 +76,7 @@ export async function downloadBuiltInAiModel(
   let session: { destroy?: () => void } | null = null;
   try {
     session = await api.create({
+      ...LANGUAGE_MODEL_IO_OPTIONS,
       monitor(m: EventTarget) {
         m.addEventListener('downloadprogress', (evt) => {
           const ev = evt as unknown as DownloadProgressEvent;
@@ -125,6 +144,7 @@ export async function extractMissingFieldsWithBuiltInAi(
 
   try {
     session = await api.create({
+      ...LANGUAGE_MODEL_IO_OPTIONS,
       signal: controller.signal,
       initialPrompts: [
         {

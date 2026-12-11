@@ -28,9 +28,18 @@ describe('core/built-in-ai', () => {
   it('recognizes downloadable / after-download states and reports download progress', async () => {
     let currentState = 'after-download';
     let destroyed = false;
+    let sawAvailabilityOutputs = false;
+    let sawCreateOutputs = false;
     g.LanguageModel = {
-      availability: async () => currentState,
-      create: async (opts?: { monitor?: (m: EventTarget) => void }) => {
+      availability: async (opts?: { expectedOutputs?: Array<{ type: string; languages?: string[] }> }) => {
+        sawAvailabilityOutputs = Boolean(opts?.expectedOutputs?.[0]?.languages?.includes('en'));
+        return currentState;
+      },
+      create: async (opts?: {
+        expectedOutputs?: Array<{ type: string; languages?: string[] }>;
+        monitor?: (m: EventTarget) => void;
+      }) => {
+        sawCreateOutputs = Boolean(opts?.expectedOutputs?.[0]?.languages?.includes('en'));
         const monitor = new EventTarget();
         opts?.monitor?.(monitor);
         monitor.dispatchEvent(Object.assign(new Event('downloadprogress'), { loaded: 0.25, total: 1 }));
@@ -46,8 +55,10 @@ describe('core/built-in-ai', () => {
     };
 
     expect(await probeBuiltInAiAvailability()).toBe('downloadable');
+    expect(sawAvailabilityOutputs).toBe(true);
     const progressEvents: number[] = [];
     const finalStatus = await downloadBuiltInAiModel((pct) => progressEvents.push(pct));
+    expect(sawCreateOutputs).toBe(true);
     expect(progressEvents).toEqual([25, 75, 100]);
     expect(finalStatus).toBe('available');
     expect(destroyed).toBe(true);
@@ -55,17 +66,21 @@ describe('core/built-in-ai', () => {
 
   it('extracts missing fields via structured JSON schema when Chrome LanguageModel is available', async () => {
     let destroyed = false;
+    let sawCreateOutputs = false;
     g.LanguageModel = {
       availability: async () => 'available',
-      create: async () => ({
-        prompt: async (_text: string, opts?: { responseConstraint?: unknown }) => {
-          expect(opts?.responseConstraint).toBeDefined();
-          return JSON.stringify({ sku: 'NANO-42', brand: 'EdgeCraft' });
-        },
-        destroy: () => {
-          destroyed = true;
-        }
-      })
+      create: async (opts?: { expectedOutputs?: Array<{ type: string; languages?: string[] }> }) => {
+        sawCreateOutputs = Boolean(opts?.expectedOutputs?.[0]?.languages?.includes('en'));
+        return {
+          prompt: async (_text: string, promptOpts?: { responseConstraint?: unknown }) => {
+            expect(promptOpts?.responseConstraint).toBeDefined();
+            return JSON.stringify({ sku: 'NANO-42', brand: 'EdgeCraft' });
+          },
+          destroy: () => {
+            destroyed = true;
+          }
+        };
+      }
     };
 
     expect(await probeBuiltInAiAvailability()).toBe('available');
@@ -78,6 +93,7 @@ describe('core/built-in-ai', () => {
       fields,
       'https://example.com/p/1'
     );
+    expect(sawCreateOutputs).toBe(true);
     expect(result).toEqual({ sku: 'NANO-42', brand: 'EdgeCraft' });
     expect(destroyed).toBe(true);
   });
