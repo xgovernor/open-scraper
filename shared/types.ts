@@ -322,6 +322,7 @@ export interface ExtensionSettings {
   highlightOnInspect: boolean;
   maxPreviewRows: number;
   autoDetectNext: boolean;
+  skipAdAnalyticsFrames: boolean;
   defaultDelayMs: number;
   defaultJitterMs: number;
   defaultTimeoutMs: number;
@@ -347,6 +348,7 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   highlightOnInspect: true,
   maxPreviewRows: 100,
   autoDetectNext: false,
+  skipAdAnalyticsFrames: true,
   defaultDelayMs: 1000,
   defaultJitterMs: 400,
   defaultTimeoutMs: 15000,

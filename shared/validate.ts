@@ -61,6 +61,7 @@ export function sanitizeExtensionSettings(input: unknown): ExtensionSettings {
     highlightOnInspect: asBool(raw.highlightOnInspect, d.highlightOnInspect),
     maxPreviewRows: clampInt(raw.maxPreviewRows, 10, 500, d.maxPreviewRows),
     autoDetectNext: asBool(raw.autoDetectNext, d.autoDetectNext),
+    skipAdAnalyticsFrames: asBool(raw.skipAdAnalyticsFrames, d.skipAdAnalyticsFrames),
     defaultDelayMs: clampInt(raw.defaultDelayMs, 0, 120000, d.defaultDelayMs),
     defaultJitterMs: clampInt(raw.defaultJitterMs, 0, 60000, d.defaultJitterMs),
     defaultTimeoutMs: clampInt(raw.defaultTimeoutMs, 1000, 120000, d.defaultTimeoutMs),

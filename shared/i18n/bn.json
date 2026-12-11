@@ -61,6 +61,8 @@
         "infiniteScroll": "ইনফিনিট স্ক্রল"
       },
       "sessionName": "সেশনের নাম",
+      "sessionNamePlaceholder": "পৃষ্ঠা থেকে স্বয়ংক্রিয় নাম",
+      "regenerateSessionName": "স্বয়ংক্রিয় সেশন নাম তৈরি করুন",
       "urlTemplate": "URL টেমপ্লেট",
       "urlTemplatePlaceholder": "https://example.com/page/{1..10}",
       "nextSelector": "Next সিলেক্টর",
@@ -261,6 +263,13 @@
   "settings": {
     "title": "এক্সটেনশন সেটিংস",
     "dialogAria": "এক্সটেনশন সেটিংস",
+    "tabsAria": "সেটিংস বিভাগ",
+    "tabs": {
+      "general": "সাধারণ",
+      "crawl": "ক্রল ও AI",
+      "export": "এক্সপোর্ট",
+      "data": "ডেটা ও অ্যাক্সেস"
+    },
     "resizeHandle": "সেটিংস প্যানেলের উচ্চতা পরিবর্তন করতে টানুন (রিসেট করতে ডাবল-ক্লিক করুন)",
     "resetDefaults": "ডিফল্ট রিসেট",
     "close": "সেটিংস বন্ধ করুন",
@@ -272,10 +281,13 @@
     "autoInspectOnOpen": "খোলার সময় সক্রিয় পৃষ্ঠা স্বয়ংক্রিয়ভাবে পরীক্ষা করুন",
     "highlightOnInspect": "পৃষ্ঠায় শনাক্তকৃত আইটেম হাইলাইট করুন",
     "autoDetectNext": "পরীক্ষার সময় \"Next\" বোতাম স্বয়ংক্রিয়ভাবে খুঁজুন",
+    "skipAdAnalyticsFrames": "বিজ্ঞাপন, অ্যানালিটিক্স ও ট্র্যাকারের এম্বেডেড ফ্রেম বাটন লুকান",
+    "skipAdAnalyticsFramesHint": "Google Ads, DoubleClick, Analytics, Tag Manager, অ্যাড নেটওয়ার্ক ও ট্র্যাকিং উইজেটের “এম্বেডেড ফ্রেম স্ক্যান করুন” বাটন লুকিয়ে রাখে।",
     "previewRowLimit": "প্রিভিউ সারি সীমা",
     "previewRowsOption_one": "{{count}} সারি",
     "previewRowsOption_other": "{{count}} সারি",
     "crawlGroup": "ডিফল্ট ক্রল ও সুরক্ষা",
+    "aiGroup": "লোকাল AI ফলব্যাক",
     "defaultDelay": "ডিফল্ট বিরতি (মি.সে.)",
     "defaultJitter": "ডিফল্ট জিটার (মি.সে.)",
     "defaultTimeout": "ডিফল্ট টাইমআউট (মি.সে.)",

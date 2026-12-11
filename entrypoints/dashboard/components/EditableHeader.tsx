@@ -9,7 +9,7 @@ export interface EditableHeaderParams extends CustomHeaderProps {
   hasTransforms?: boolean;
   onRenameColumn: (fieldId: string, name: string) => void;
   onRemoveColumn: (fieldId: string) => void;
-  onOpenTransforms?: (fieldId: string) => void;
+  onOpenTransforms?: (fieldId: string, anchorEl: HTMLElement) => void;
 }
 
 export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
@@ -69,7 +69,7 @@ export const EditableHeader: React.FC<EditableHeaderParams> = (props) => {
             aria-label={t('grid.transforms.buttonAria', { name: value })}
             onClick={(e) => {
               e.stopPropagation();
-              onOpenTransforms(fieldId);
+              onOpenTransforms(fieldId, e.currentTarget);
             }}
           >
             <svg

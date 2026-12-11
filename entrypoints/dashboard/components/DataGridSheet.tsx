@@ -28,6 +28,7 @@ import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
 import { GridCleaningBar } from './GridCleaningBar';
 import { AddColumnHeader, SerialSelectCell, SerialSelectHeader } from './GridSerialCells';
+import { PopupPanel } from './PopupPanel';
 import { TransformPopover } from './TransformPopover';
 
 const excelQuartzLightTheme = themeQuartz.withParams({
@@ -157,13 +158,13 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [transformFieldId, setTransformFieldId] = useState<string | null>(null);
+  const [exportAnchorEl, setExportAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [transformTarget, setTransformTarget] = useState<{ fieldId: string; anchorEl: HTMLElement } | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const [parserTick, setParserTick] = useState(0);
   const [hasAgColumnFilter, setHasAgColumnFilter] = useState(false);
   const [agDisplayedCount, setAgDisplayedCount] = useState<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
-  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const gridApiRef = useRef<GridApi<ScrapedRow> | null>(null);
   const lastSelectedIndexRef = useRef<number | null>(null);
@@ -185,26 +186,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     void ensureTransformParsersLoaded(draftFields);
   }, [draftFields]);
 
-  useEffect(() => {
-    if (!exportOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (
-        exportMenuRef.current &&
-        !exportMenuRef.current.contains(event.target as Node)
-      ) {
-        setExportOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExportOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [exportOpen]);
+  const handleCloseExport = useCallback(() => setExportOpen(false), []);
+  const handleCloseTransform = useCallback(() => setTransformTarget(null), []);
 
   const baseUrl = currentPreview?.pageUrl || viewingSavedSession?.config.startUrl;
   const visibleFields = useMemo(() => getVisibleFields(draftFields), [draftFields]);
@@ -354,8 +337,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   const transformsKey = draftFields
     .map((f) => `${f.id}:${f.hidden ? 1 : 0}:${JSON.stringify(f.derivedFrom ?? null)}:${JSON.stringify(f.transforms ?? [])}`)
     .join('|');
-  const activeTransformField = transformFieldId
-    ? draftFields.find((f) => f.id === transformFieldId) ?? null
+  const activeTransformField = transformTarget
+    ? draftFields.find((f) => f.id === transformTarget.fieldId) ?? null
     : null;
   const sampleTransformValue = activeTransformField
     ? String(
@@ -406,7 +389,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           hasTransforms: hasComputed,
           onRenameColumn: onRenameField,
           onRemoveColumn: onRemoveField,
-          onOpenTransforms: (id: string) => setTransformFieldId((prev) => (prev === id ? null : id))
+          onOpenTransforms: (id: string, anchorEl: HTMLElement) =>
+            setTransformTarget((prev) => (prev?.fieldId === id ? null : { fieldId: id, anchorEl }))
         },
         flex: 1,
         minWidth: 150,
@@ -653,8 +637,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         </div>
 
         <div className="toolbar-right">
-          <div ref={exportMenuRef} className="export-dropdown">
+          <div className="export-dropdown">
             <button
+              ref={setExportAnchorEl}
               type="button"
               className="btn btn-sm btn-export export-trigger"
               aria-haspopup="menu"
@@ -670,71 +655,77 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                 ▾
               </span>
             </button>
-            {exportOpen && (
-              <div className="export-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false);
-                    onExportCsv(buildFilteredExportOptions());
-                  }}
-                >
-                  {t('grid.exportCsv')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false);
-                    onExportXlsx(buildFilteredExportOptions());
-                  }}
-                >
-                  {t('grid.exportExcel')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false);
-                    onExportJsonl(buildFilteredExportOptions());
-                  }}
-                >
-                  {t('grid.exportJsonl')}
-                </button>
-                <div className="export-menu-divider" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false);
-                    onCopyAll(buildFilteredExportOptions());
-                  }}
-                >
-                  {t('grid.copy')}
-                </button>
-                {filtersActive && (
-                  <>
-                    <div className="export-menu-divider" role="separator" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="export-menu-item muted"
-                      onClick={() => {
-                        setExportOpen(false);
-                        onExportCsv({ unfiltered: true });
-                      }}
-                    >
-                      {t('grid.exportAllUnfilteredCsv')}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <PopupPanel
+              open={exportOpen}
+              anchorEl={exportAnchorEl}
+              onClose={handleCloseExport}
+              ariaLabel={t('grid.exportMenu')}
+              role="menu"
+              placement="bottom-end"
+              className="export-menu-panel"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportCsv(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.exportCsv')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportXlsx(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.exportExcel')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportJsonl(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.exportJsonl')}
+              </button>
+              <div className="export-menu-divider" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onCopyAll(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.copy')}
+              </button>
+              {filtersActive && (
+                <>
+                  <div className="export-menu-divider" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="export-menu-item muted"
+                    onClick={() => {
+                      setExportOpen(false);
+                      onExportCsv({ unfiltered: true });
+                    }}
+                  >
+                    {t('grid.exportAllUnfilteredCsv')}
+                  </button>
+                </>
+              )}
+            </PopupPanel>
           </div>
         </div>
       </div>
@@ -783,14 +774,15 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           </div>
         </div>
       )}
-      {activeTransformField && (
+      {activeTransformField && transformTarget && (
         <TransformPopover
           field={activeTransformField}
+          anchorEl={transformTarget.anchorEl}
           sampleValue={sampleTransformValue}
           baseUrl={baseUrl}
           onUpdateTransforms={onUpdateFieldTransforms}
           onSplitIntoColumns={onSplitFieldIntoColumns}
-          onClose={() => setTransformFieldId(null)}
+          onClose={handleCloseTransform}
         />
       )}
     </section>

@@ -544,16 +544,7 @@ body {
 }
 
 .datasets-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  inset-inline-end: 0;
   width: min(320px, calc(100vw - 24px));
-  z-index: 60;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(18, 28, 22, 0.16);
-  overflow: hidden;
 }
 
 .datasets-popover-header {
@@ -1631,27 +1622,13 @@ body {
 }
 
 .transform-popover {
-  position: absolute;
-  top: 48px;
-  inset-inline-end: 16px;
-  z-index: 55;
-  width: min(340px, calc(100vw - 32px));
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(18, 28, 22, 0.18);
+  width: min(352px, calc(100vw - 24px));
+}
+
+.transform-popover .popup-panel-body {
   padding: 10px;
   display: grid;
   gap: 8px;
-}
-
-.transform-popover-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--ink);
 }
 
 .transform-preview-box {
@@ -1979,4 +1956,162 @@ body {
   border-bottom: 1px solid color-mix(in srgb, var(--err) 25%, var(--line));
 }
 
+/* Reusable Floating UI PopupPanel */
+.popup-panel {
+  z-index: 90;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(18, 28, 22, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-width: calc(100vw - 20px);
+}
 
+.popup-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+  font-size: 12.5px;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.popup-panel-header-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.popup-panel-header-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup-panel-body {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+.export-menu-panel {
+  min-width: 176px;
+}
+
+.export-menu-panel .popup-panel-body {
+  padding: 4px;
+  display: grid;
+  gap: 2px;
+}
+
+/* Settings Drawer Tab Layout */
+.settings-tabs-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.settings-tablist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.settings-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+
+.settings-tab-btn:hover {
+  color: var(--ink);
+}
+
+.settings-tab-btn.is-active {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.settings-tab-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.settings-tabpanel {
+  min-height: 0;
+}
+
+.settings-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+}
+
+.setting-check-stack {
+  display: grid;
+  gap: 3px;
+}
+
+.setting-subhint {
+  padding-inline-start: 22px;
+  line-height: 1.35;
+}
+
+.setting-field-narrow {
+  max-width: 240px;
+}
+
+.setting-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.session-name-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.session-name-input-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-name-regen-btn {
+  flex-shrink: 0;
+  min-width: 30px;
+  padding-inline: 6px;
+}
+
+@media (max-width: 820px) {
+  .settings-check-grid,
+  .setting-row-3 {
+    grid-template-columns: 1fr;
+  }
+}

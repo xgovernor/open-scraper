@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import notificationSoundUrl from '../../../assets/notification.mp3';
+import { generateSmartSessionName } from '../../../core/session-name';
 import {
   BLOCKED_MARKER_PREFIX,
   TAB_CLOSED_MARKER,
@@ -380,7 +381,13 @@ export function useSessionRunner({
         : preview.pageUrl;
     const config: SessionConfig = {
       mode,
-      name: cfg.sessionName.trim() || activeTabRef.current?.title?.slice(0, 40) || 'openscrape-run',
+      name:
+        cfg.sessionName.trim() ||
+        generateSmartSessionName({
+          url: effectivePageUrl,
+          pageTitle: preview.pageTitle || activeTabRef.current?.title,
+          scrapeMode: cfg.scrapeMode
+        }),
       startUrl: effectivePageUrl,
       urlTemplate:
         mode === 'url-range'

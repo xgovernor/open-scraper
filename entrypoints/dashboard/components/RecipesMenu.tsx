@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildDefaultMatchRule, describeMatchRule } from '../../../core/recipes/matcher';
 import type { RecipeMatchKind, RecipeMatchRule, SiteRecipe } from '../../../shared/types';
+import { PopupPanel } from './PopupPanel';
 
 interface RecipesMenuProps {
   recipes: SiteRecipe[];
@@ -40,26 +41,10 @@ export const RecipesMenu: React.FC<RecipesMenuProps> = ({
   const [matchValue, setMatchValue] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const handleClose = useCallback(() => setOpen(false), []);
 
   const openSaveForm = () => {
     const def = buildDefaultMatchRule(activeUrl);
@@ -98,8 +83,9 @@ export const RecipesMenu: React.FC<RecipesMenuProps> = ({
   const matchingSet = new Set(matchingRecipeIds);
 
   return (
-    <div className="datasets-menu-wrap" ref={wrapRef}>
+    <div className="datasets-menu-wrap">
       <button
+        ref={setTriggerEl}
         type="button"
         className="pill-icon-btn"
         aria-label={t('recipes.menuAria')}
@@ -132,12 +118,19 @@ export const RecipesMenu: React.FC<RecipesMenuProps> = ({
         </svg>
       </button>
 
-      {open && (
-        <div className="datasets-popover recipes-popover" role="menu" aria-label={t('recipes.title')}>
-          <div className="datasets-popover-header">
-            <span className="datasets-popover-title">{t('recipes.title')}</span>
-            <span className="datasets-popover-count">{recipes.length}</span>
-          </div>
+      <PopupPanel
+        open={open}
+        anchorEl={triggerEl}
+        onClose={handleClose}
+        ariaLabel={t('recipes.title')}
+        role="menu"
+        placement="bottom-end"
+        className="datasets-popover recipes-popover"
+      >
+        <div className="datasets-popover-header">
+          <span className="datasets-popover-title">{t('recipes.title')}</span>
+          <span className="datasets-popover-count">{recipes.length}</span>
+        </div>
 
           <div className="recipes-toolbar">
             <button
@@ -308,8 +301,7 @@ export const RecipesMenu: React.FC<RecipesMenuProps> = ({
               })}
             </ul>
           )}
-        </div>
-      )}
+      </PopupPanel>
     </div>
   );
 };

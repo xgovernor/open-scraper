@@ -34,6 +34,7 @@ interface AdvancedRunDrawerProps {
   isDiscoveringUrls: boolean;
   queueError: string | null;
   onUpdateSettings: (patch: Partial<AdvancedSettings>) => void;
+  onRegenerateSessionName: () => void;
   onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveField: (fieldId: string) => void;
   onSaveDraft: () => void;
@@ -95,6 +96,7 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
   isDiscoveringUrls,
   queueError,
   onUpdateSettings,
+  onRegenerateSessionName,
   onUpdateField,
   onRemoveField,
   onSaveDraft,
@@ -142,11 +144,23 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
 
           <label>
             {t('hero.advanced.sessionName')}
-            <input
-              className="input"
-              value={settings.sessionName}
-              onChange={(e) => onUpdateSettings({ sessionName: e.target.value })}
-            />
+            <div className="session-name-input-row">
+              <input
+                className="input"
+                placeholder={t('hero.advanced.sessionNamePlaceholder')}
+                value={settings.sessionName}
+                onChange={(e) => onUpdateSettings({ sessionName: e.target.value })}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost session-name-regen-btn"
+                title={t('hero.advanced.regenerateSessionName')}
+                aria-label={t('hero.advanced.regenerateSessionName')}
+                onClick={onRegenerateSessionName}
+              >
+                ↻
+              </button>
+            </div>
           </label>
 
           {settings.mode === 'next-button' && (

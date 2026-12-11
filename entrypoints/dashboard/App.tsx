@@ -143,6 +143,7 @@ export const App: React.FC = () => {
         isDiscoveringUrls={engine.isDiscoveringUrls}
         queueError={engine.queueError}
         onUpdateSettings={engine.updateSettings}
+        onRegenerateSessionName={engine.regenerateSessionName}
         onUpdateField={engine.updateField}
         onRemoveField={engine.removeField}
         onSaveDraft={() => void engine.saveDraft()}

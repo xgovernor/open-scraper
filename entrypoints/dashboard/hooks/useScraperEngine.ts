@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { filterPromptableFrames } from '../../../core/frame-filter';
 import { DEFAULT_ROW_CLEANING } from '../../../core/row-cleaning';
+import { generateSmartSessionName } from '../../../core/session-name';
 import {
   canResumePausedSession,
   isRecoveryPausedSession,
@@ -184,11 +186,18 @@ export function useScraperEngine() {
     [extConfig.extensionSettingsRef]
   );
 
+  const sessionNameCustomRef = useRef(false);
+  const lastNamedUrlRef = useRef<string | null>(null);
+
   const updateTab = useCallback(
     (tab: TargetTab | null) => {
       activeTabRef.current = tab;
       setActiveTab(tab);
       if (tab) {
+        if (lastNamedUrlRef.current !== tab.url) {
+          lastNamedUrlRef.current = tab.url;
+          sessionNameCustomRef.current = false;
+        }
         const origin = toOriginPattern(tab.url);
         const granted = Boolean(origin && extConfig.grantedOriginsRef.current.includes(origin));
         extConfig.setSiteAccess((prev) =>
@@ -196,8 +205,16 @@ export function useScraperEngine() {
         );
         document.title = i18nInstance.t('app.titleWithTab', { title: tab.title || tab.url });
         setSettings((prev) => {
-          if (prev.urlTemplate.trim()) return prev;
-          const next = { ...prev, urlTemplate: tab.url };
+          const patchUrl = !prev.urlTemplate.trim() ? { urlTemplate: tab.url } : null;
+          const nextName = !sessionNameCustomRef.current
+            ? generateSmartSessionName({
+                url: tab.url,
+                pageTitle: tab.title,
+                scrapeMode: prev.scrapeMode
+              })
+            : prev.sessionName;
+          if (!patchUrl && nextName === prev.sessionName) return prev;
+          const next = { ...prev, ...(patchUrl ?? {}), sessionName: nextName };
           settingsRef.current = next;
           return next;
         });
@@ -211,6 +228,9 @@ export function useScraperEngine() {
 
   const updateSettings = useCallback(
     (patch: Partial<AdvancedSettings>) => {
+      if (Object.prototype.hasOwnProperty.call(patch, 'sessionName')) {
+        sessionNameCustomRef.current = Boolean(patch.sessionName && patch.sessionName.trim().length > 0);
+      }
       setSettings((prev) => {
         const next = { ...prev, ...patch };
         if ('nextSelector' in patch && patch.nextSelector !== prev.nextSelector) {
@@ -229,6 +249,60 @@ export function useScraperEngine() {
       });
     },
     [drafts.currentPreviewRef]
+  );
+
+  const regenerateSessionName = useCallback(() => {
+    sessionNameCustomRef.current = false;
+    const preview = drafts.currentPreviewRef.current;
+    const tab = activeTabRef.current;
+    const generated = generateSmartSessionName({
+      url: preview?.pageUrl || tab?.url,
+      pageTitle: preview?.pageTitle || tab?.title,
+      scrapeMode: settingsRef.current.scrapeMode,
+      candidateIndex: drafts.candidateIndex
+    });
+    setSettings((prev) => {
+      if (prev.sessionName === generated) return prev;
+      const next = { ...prev, sessionName: generated };
+      settingsRef.current = next;
+      return next;
+    });
+  }, [drafts.candidateIndex, drafts.currentPreviewRef]);
+
+  useEffect(() => {
+    if (sessionNameCustomRef.current || viewingSavedSessionId || runLoopForwardRef.current) return;
+    const preview = drafts.currentPreview;
+    const url = preview?.pageUrl || activeTab?.url;
+    const pageTitle = preview?.pageTitle || activeTab?.title;
+    if (!url && !pageTitle) return;
+    const generated = generateSmartSessionName({
+      url,
+      pageTitle,
+      scrapeMode: settings.scrapeMode,
+      candidateIndex: drafts.candidateIndex
+    });
+    setSettings((prev) => {
+      if (prev.sessionName === generated) return prev;
+      const next = { ...prev, sessionName: generated };
+      settingsRef.current = next;
+      return next;
+    });
+  }, [
+    activeTab?.title,
+    activeTab?.url,
+    drafts.candidateIndex,
+    drafts.currentPreview,
+    settings.scrapeMode,
+    viewingSavedSessionId
+  ]);
+
+  const filteredUngrantedFrames = useMemo(
+    () =>
+      filterPromptableFrames(
+        frameInspector.ungrantedCrossOriginFrames,
+        extConfig.extensionSettings.skipAdAnalyticsFrames !== false
+      ),
+    [extConfig.extensionSettings.skipAdAnalyticsFrames, frameInspector.ungrantedCrossOriginFrames]
   );
 
   const urlQueueHelper = useUrlQueue(updateSettings);
@@ -1192,7 +1266,7 @@ export function useScraperEngine() {
     grantedOrigins: extConfig.grantedOrigins,
     frames: frameInspector.frames,
     selectedFrameId: frameInspector.selectedFrameId,
-    ungrantedFrames: frameInspector.ungrantedCrossOriginFrames,
+    ungrantedFrames: filteredUngrantedFrames,
     isDiscoveringUrls: urlQueueHelper.isDiscoveringUrls,
     queueError: urlQueueHelper.queueError,
     isSamplingDetails: detailDiscovery.isSamplingDetails,
@@ -1232,6 +1306,7 @@ export function useScraperEngine() {
     scanEmbeddedFrame,
     resetToMainFrame,
     updateSettings,
+    regenerateSessionName,
     updateExtensionSettings: extConfig.updateExtensionSettings,
     resetExtensionSettings: extConfig.resetExtensionSettings,
     clearHistory,

@@ -57,6 +57,8 @@
         "infiniteScroll": "Infinite scroll"
       },
       "sessionName": "Session name",
+      "sessionNamePlaceholder": "Auto-generated from page",
+      "regenerateSessionName": "Auto-generate session name",
       "urlTemplate": "URL template",
       "urlTemplatePlaceholder": "https://example.com/page/{1..10}",
       "nextSelector": "Next selector",
@@ -261,6 +263,13 @@
   "settings": {
     "title": "Extension Settings",
     "dialogAria": "Extension settings",
+    "tabsAria": "Settings sections",
+    "tabs": {
+      "general": "General",
+      "crawl": "Crawl & AI",
+      "export": "Export",
+      "data": "Data & Access"
+    },
     "resizeHandle": "Drag to resize settings panel (double-click to reset)",
     "resetDefaults": "Reset defaults",
     "close": "Close settings",
@@ -272,10 +281,13 @@
     "autoInspectOnOpen": "Auto-inspect active page on open",
     "highlightOnInspect": "Highlight detected items on page",
     "autoDetectNext": "Auto-detect \"Next\" button during inspection",
+    "skipAdAnalyticsFrames": "Skip embedded frame prompts for ads, analytics & trackers",
+    "skipAdAnalyticsFramesHint": "Hides “Scan embedded frame” buttons for Google Ads, DoubleClick, Analytics, Tag Manager, ad networks, and tracking widgets.",
     "previewRowLimit": "Preview row limit",
     "previewRowsOption_one": "{{count}} row",
     "previewRowsOption_other": "{{count}} rows",
     "crawlGroup": "Default Crawl & Safety",
+    "aiGroup": "Local AI Fallback",
     "defaultDelay": "Default delay (ms)",
     "defaultJitter": "Default jitter (ms)",
     "defaultTimeout": "Default timeout (ms)",

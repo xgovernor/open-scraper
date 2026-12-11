@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PHONE_COUNTRIES } from '../../../core/phone-countries';
 import {
@@ -9,9 +9,11 @@ import {
 import { applyColumnTransform, applyFieldTransforms, describeTransform } from '../../../core/transforms';
 import type { ColumnTransform, FieldDef, PhoneOutputFormat } from '../../../shared/types';
 import { appendColumnTransform, removeColumnTransformAt } from '../hooks/useColumnTransforms';
+import { PopupPanel } from './PopupPanel';
 
 interface TransformPopoverProps {
   field: FieldDef;
+  anchorEl: HTMLElement | null;
   sampleValue: string;
   baseUrl?: string;
   onUpdateTransforms: (fieldId: string, transforms: ColumnTransform[]) => void;
@@ -29,6 +31,7 @@ type PopoverTab = 'transform' | 'split-columns';
 
 export const TransformPopover: React.FC<TransformPopoverProps> = ({
   field,
+  anchorEl,
   sampleValue,
   baseUrl,
   onUpdateTransforms,
@@ -36,7 +39,6 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
   onClose
 }) => {
   const { t } = useTranslation();
-  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<PopoverTab>('transform');
   const [parserTick, setParserTick] = useState(0);
 
@@ -58,22 +60,12 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
   const [hideOriginal, setHideOriginal] = useState(false);
   const [splitNames, setSplitNames] = useState<string[]>([]);
 
+  // Reset tab if user switches to a derived column that cannot be split again
   useEffect(() => {
-    const onPointerDown = (e: PointerEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
+    if (field.derivedFrom && activeTab === 'split-columns') {
+      setActiveTab('transform');
+    }
+  }, [activeTab, field.derivedFrom]);
 
   useEffect(() => {
     return subscribeTransformParsersLoaded(() => setParserTick((n) => n + 1));
@@ -173,19 +165,19 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
 
   const canSplitIntoColumns = Boolean(onSplitIntoColumns && !field.derivedFrom);
 
+  const popoverTitle = t('grid.transforms.title', { name: field.name || field.id });
+
   return (
-    <div
-      ref={popoverRef}
+    <PopupPanel
+      open={Boolean(anchorEl)}
+      anchorEl={anchorEl}
+      onClose={onClose}
+      title={popoverTitle}
+      ariaLabel={popoverTitle}
+      showCloseButton
+      placement="bottom-end"
       className="transform-popover"
-      role="dialog"
-      aria-label={t('grid.transforms.title', { name: field.name || field.id })}
     >
-      <div className="transform-popover-header">
-        <strong>{t('grid.transforms.title', { name: field.name || field.id })}</strong>
-        <button type="button" className="selection-clear-btn" onClick={onClose} aria-label={t('common.close')}>
-          ×
-        </button>
-      </div>
 
       {canSplitIntoColumns && (
         <div className="transform-tab-bar" role="tablist">
@@ -459,6 +451,6 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </PopupPanel>
   );
 };

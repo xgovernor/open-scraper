@@ -38,7 +38,7 @@ export interface AdvancedSettings {
 export const DEFAULT_SETTINGS: AdvancedSettings = {
   mode: 'single-page',
   scrapeMode: 'list',
-  sessionName: 'openscrape-run',
+  sessionName: '',
   urlTemplate: '',
   nextSelector: '',
   virtualScroll: false,

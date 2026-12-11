@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DatasetExportFormat, SessionState } from '../../../shared/types';
 import { computeSessionStorageBytes, formatByteSize } from '../../../storage/session-size';
+import { PopupPanel } from './PopupPanel';
 
 interface DatasetsMenuProps {
   sessions: SessionState[];
@@ -49,25 +50,9 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sizesById, setSizesById] = useState<Record<string, number>>({});
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const handleClose = useCallback(() => setOpen(false), []);
 
   // Compute & cache IndexedDB + OPFS byte sizes for listed sessions when menu opens
   useEffect(() => {
@@ -128,8 +113,9 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
   };
 
   return (
-    <div className="datasets-menu-wrap" ref={wrapRef}>
+    <div className="datasets-menu-wrap">
       <button
+        ref={setTriggerEl}
         type="button"
         className="pill-icon-btn"
         aria-label={t('datasets.menuAria')}
@@ -155,12 +141,19 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
         </svg>
       </button>
 
-      {open && (
-        <div className="datasets-popover datasets-popover-wide" role="menu" aria-label={t('datasets.title')}>
-          <div className="datasets-popover-header">
-            <span className="datasets-popover-title">{t('datasets.title')}</span>
-            <span className="datasets-popover-count">{sessions.length}</span>
-          </div>
+      <PopupPanel
+        open={open}
+        anchorEl={triggerEl}
+        onClose={handleClose}
+        ariaLabel={t('datasets.title')}
+        role="menu"
+        placement="bottom-end"
+        className="datasets-popover datasets-popover-wide"
+      >
+        <div className="datasets-popover-header">
+          <span className="datasets-popover-title">{t('datasets.title')}</span>
+          <span className="datasets-popover-count">{sessions.length}</span>
+        </div>
 
           {sessions.length === 0 ? (
             <div className="datasets-empty">{t('datasets.empty')}</div>
@@ -265,8 +258,7 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
               })}
             </ul>
           )}
-        </div>
-      )}
+      </PopupPanel>
     </div>
   );
 };

@@ -37,6 +37,7 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
+    "@floating-ui/react-dom": "^2.1.9",
     "@medv/finder": "^4.0.2",
     "@mozilla/readability": "^0.6.0",
     "ag-grid-community": "^36.3.0",
