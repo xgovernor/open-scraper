@@ -238,42 +238,40 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           >
             {activeTab === 'general' && (
               <>
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.inspectionGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.tabDescriptions.general')}</p>
-                    <div className="v-toggle-list">
-                      <ToggleRow
-                        label={t('settings.autoInspectOnOpen')}
-                        checked={settings.autoInspectOnOpen}
-                        onChange={(checked) => onUpdate({ autoInspectOnOpen: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.highlightOnInspect')}
-                        checked={settings.highlightOnInspect}
-                        onChange={(checked) => onUpdate({ highlightOnInspect: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.autoDetectNext')}
-                        checked={settings.autoDetectNext}
-                        onChange={(checked) => onUpdate({ autoDetectNext: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.skipAdAnalyticsFrames')}
-                        description={t('settings.skipAdAnalyticsFramesHint')}
-                        checked={settings.skipAdAnalyticsFrames !== false}
-                        onChange={(checked) => onUpdate({ skipAdAnalyticsFrames: checked })}
-                      />
-                    </div>
+                <section className="v-section">
+                  <h3 className="v-section-title">{t('settings.inspectionGroup')}</h3>
+                  <div className="v-toggle-list">
+                    <ToggleRow
+                      label={t('settings.autoInspectOnOpen')}
+                      checked={settings.autoInspectOnOpen}
+                      onChange={(checked) => onUpdate({ autoInspectOnOpen: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.highlightOnInspect')}
+                      checked={settings.highlightOnInspect}
+                      onChange={(checked) => onUpdate({ highlightOnInspect: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.autoDetectNext')}
+                      checked={settings.autoDetectNext}
+                      onChange={(checked) => onUpdate({ autoDetectNext: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.skipAdAnalyticsFrames')}
+                      description={t('settings.skipAdAnalyticsFramesHint')}
+                      checked={settings.skipAdAnalyticsFrames !== false}
+                      onChange={(checked) => onUpdate({ skipAdAnalyticsFrames: checked })}
+                    />
                   </div>
                 </section>
 
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.previewRowLimit')}</h3>
-                    <p className="v-card-desc">{t('settings.previewRowLimitHint')}</p>
+                <section className="v-section">
+                  <div className="v-inline-row">
+                    <div className="v-toggle-copy">
+                      <span className="v-toggle-label">{t('settings.previewRowLimit')}</span>
+                    </div>
                     <select
-                      className="select v-field-sm"
+                      className="select v-field-compact"
                       aria-label={t('settings.previewRowLimit')}
                       value={settings.maxPreviewRows}
                       onChange={(e) => onUpdate({ maxPreviewRows: Number(e.target.value) })}
@@ -289,175 +287,164 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             )}
 
             {activeTab === 'appearance' && (
-              <>
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.themeGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.tabDescriptions.appearance')}</p>
-                    <div className="v-segmented" role="radiogroup" aria-label={t('settings.themeGroup')}>
-                      {(['light', 'dark'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="radio"
-                          aria-checked={currentTheme === mode}
-                          className={`v-segmented-btn${currentTheme === mode ? ' is-active' : ''}`}
-                          onClick={() => onUpdate({ theme: mode })}
-                        >
-                          {mode === 'light' ? t('settings.themeLight') : t('settings.themeDark')}
-                        </button>
-                      ))}
-                    </div>
+              <section className="v-section">
+                <div className="v-inline-row v-inline-row-bordered">
+                  <div className="v-toggle-copy">
+                    <span className="v-toggle-label">{t('settings.themeGroup')}</span>
                   </div>
-                </section>
+                  <div className="v-segmented" role="radiogroup" aria-label={t('settings.themeGroup')}>
+                    {(['light', 'dark'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={currentTheme === mode}
+                        className={`v-segmented-btn${currentTheme === mode ? ' is-active' : ''}`}
+                        onClick={() => onUpdate({ theme: mode })}
+                      >
+                        {mode === 'light' ? t('settings.themeLight') : t('settings.themeDark')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.languageGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.languageLabel')}</p>
-                    <select
-                      className="select v-field-md"
-                      aria-label={t('settings.languageLabel')}
-                      value={settings.language}
-                      onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
-                    >
-                      <option value="auto">{t('settings.languageAuto')}</option>
-                      {SUPPORTED_LANGUAGES.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.nativeLabel}
-                        </option>
-                      ))}
-                    </select>
+                <div className="v-inline-row">
+                  <div className="v-toggle-copy">
+                    <span className="v-toggle-label">{t('settings.languageGroup')}</span>
+                    <span className="v-toggle-desc">{t('settings.languageHint')}</span>
                   </div>
-                  <div className="v-card-footer">
-                    <span className="v-footer-note">{t('settings.languageHint')}</span>
-                  </div>
-                </section>
-              </>
+                  <select
+                    className="select v-field-compact"
+                    aria-label={t('settings.languageLabel')}
+                    value={settings.language}
+                    onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
+                  >
+                    <option value="auto">{t('settings.languageAuto')}</option>
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </section>
             )}
 
             {activeTab === 'scraping' && (
               <>
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.pacingGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.tabDescriptions.scraping')}</p>
-                    <div className="v-fields-grid">
-                      <label className="v-field">
-                        <span>{t('settings.defaultDelay')}</span>
-                        <input
-                          className="input tabular-nums"
-                          type="number"
-                          min={0}
-                          value={settings.defaultDelayMs}
-                          onChange={(e) => onUpdate({ defaultDelayMs: Math.max(0, Number(e.target.value || 0)) })}
-                        />
-                      </label>
-                      <label className="v-field">
-                        <span>{t('settings.defaultJitter')}</span>
-                        <input
-                          className="input tabular-nums"
-                          type="number"
-                          min={0}
-                          value={settings.defaultJitterMs}
-                          onChange={(e) => onUpdate({ defaultJitterMs: Math.max(0, Number(e.target.value || 0)) })}
-                        />
-                      </label>
-                      <label className="v-field">
-                        <span>{t('settings.defaultTimeout')}</span>
-                        <input
-                          className="input tabular-nums"
-                          type="number"
-                          min={1000}
-                          value={settings.defaultTimeoutMs}
-                          onChange={(e) =>
-                            onUpdate({ defaultTimeoutMs: Math.max(1000, Number(e.target.value || 15000)) })
-                          }
-                        />
-                      </label>
-                      <label className="v-field">
-                        <span>{t('settings.defaultMaxRetries')}</span>
-                        <input
-                          className="input tabular-nums"
-                          type="number"
-                          min={0}
-                          value={settings.defaultMaxRetries}
-                          onChange={(e) => onUpdate({ defaultMaxRetries: Math.max(0, Number(e.target.value || 0)) })}
-                        />
-                      </label>
-                      <label className="v-field">
-                        <span>{t('settings.defaultConcurrency')}</span>
-                        <input
-                          className="input tabular-nums"
-                          type="number"
-                          min={1}
-                          max={5}
-                          value={settings.defaultConcurrency ?? 1}
-                          onChange={(e) =>
-                            onUpdate({
-                              defaultConcurrency: Math.max(1, Math.min(5, Math.floor(Number(e.target.value || 1))))
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
+                <section className="v-section">
+                  <h3 className="v-section-title">{t('settings.pacingGroup')}</h3>
+                  <div className="v-fields-grid">
+                    <label className="v-field">
+                      <span>{t('settings.defaultDelay')}</span>
+                      <input
+                        className="input tabular-nums"
+                        type="number"
+                        min={0}
+                        value={settings.defaultDelayMs}
+                        onChange={(e) => onUpdate({ defaultDelayMs: Math.max(0, Number(e.target.value || 0)) })}
+                      />
+                    </label>
+                    <label className="v-field">
+                      <span>{t('settings.defaultJitter')}</span>
+                      <input
+                        className="input tabular-nums"
+                        type="number"
+                        min={0}
+                        value={settings.defaultJitterMs}
+                        onChange={(e) => onUpdate({ defaultJitterMs: Math.max(0, Number(e.target.value || 0)) })}
+                      />
+                    </label>
+                    <label className="v-field">
+                      <span>{t('settings.defaultTimeout')}</span>
+                      <input
+                        className="input tabular-nums"
+                        type="number"
+                        min={1000}
+                        value={settings.defaultTimeoutMs}
+                        onChange={(e) =>
+                          onUpdate({ defaultTimeoutMs: Math.max(1000, Number(e.target.value || 15000)) })
+                        }
+                      />
+                    </label>
+                    <label className="v-field">
+                      <span>{t('settings.defaultMaxRetries')}</span>
+                      <input
+                        className="input tabular-nums"
+                        type="number"
+                        min={0}
+                        value={settings.defaultMaxRetries}
+                        onChange={(e) => onUpdate({ defaultMaxRetries: Math.max(0, Number(e.target.value || 0)) })}
+                      />
+                    </label>
+                    <label className="v-field">
+                      <span>{t('settings.defaultConcurrency')}</span>
+                      <input
+                        className="input tabular-nums"
+                        type="number"
+                        min={1}
+                        max={5}
+                        value={settings.defaultConcurrency ?? 1}
+                        onChange={(e) =>
+                          onUpdate({
+                            defaultConcurrency: Math.max(1, Math.min(5, Math.floor(Number(e.target.value || 1))))
+                          })
+                        }
+                      />
+                    </label>
                   </div>
                 </section>
 
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.crawlGroup')}</h3>
-                    <div className="v-toggle-list">
-                      <ToggleRow
-                        label={t('settings.blockHeavyAssets')}
-                        checked={settings.blockHeavyAssets !== false}
-                        onChange={(checked) => onUpdate({ blockHeavyAssets: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.enableFastFetch')}
-                        checked={settings.enableFastFetch !== false}
-                        onChange={(checked) => onUpdate({ enableFastFetch: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.stopOnBlock')}
-                        checked={settings.stopOnBlock}
-                        onChange={(checked) => onUpdate({ stopOnBlock: checked })}
-                      />
-                      <ToggleRow
-                        label={t('settings.sandboxIncognito')}
-                        checked={settings.sandboxIncognito}
-                        onChange={(checked) => onUpdate({ sandboxIncognito: checked })}
-                      />
-                    </div>
+                <section className="v-section">
+                  <h3 className="v-section-title">{t('settings.crawlGroup')}</h3>
+                  <div className="v-toggle-list">
+                    <ToggleRow
+                      label={t('settings.blockHeavyAssets')}
+                      checked={settings.blockHeavyAssets !== false}
+                      onChange={(checked) => onUpdate({ blockHeavyAssets: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.enableFastFetch')}
+                      checked={settings.enableFastFetch !== false}
+                      onChange={(checked) => onUpdate({ enableFastFetch: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.stopOnBlock')}
+                      checked={settings.stopOnBlock}
+                      onChange={(checked) => onUpdate({ stopOnBlock: checked })}
+                    />
+                    <ToggleRow
+                      label={t('settings.sandboxIncognito')}
+                      description={
+                        incognitoAllowed ? t('settings.incognitoAllowed') : t('settings.incognitoDisabled')
+                      }
+                      checked={settings.sandboxIncognito}
+                      onChange={(checked) => onUpdate({ sandboxIncognito: checked })}
+                    />
                   </div>
-                  <div className="v-card-footer">
-                    <span className="v-footer-note">
-                      {incognitoAllowed ? t('settings.incognitoAllowed') : t('settings.incognitoDisabled')}
-                    </span>
-                    {!incognitoAllowed && (
+                  {!incognitoAllowed && (
+                    <div className="v-inline-actions">
                       <button type="button" className="btn btn-sm btn-secondary" onClick={onOpenExtensionSettings}>
                         {t('settings.configureExtensions')}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </section>
               </>
             )}
 
             {activeTab === 'ai' && (
-              <section className="v-card">
-                <div className="v-card-body">
-                  <h3 className="v-card-title">{t('settings.aiGroup')}</h3>
-                  <p className="v-card-desc">{t('settings.aiPrivacyHint')}</p>
-                  <div className="v-toggle-list">
-                    <ToggleRow
-                      label={t('settings.enableBuiltInAiFallback')}
-                      checked={Boolean(settings.enableBuiltInAiFallback)}
-                      onChange={(checked) => onUpdate({ enableBuiltInAiFallback: checked })}
-                    />
-                  </div>
+              <section className="v-section">
+                <h3 className="v-section-title">{t('settings.aiGroup')}</h3>
+                <p className="v-section-desc">{t('settings.aiPrivacyHint')}</p>
+                <div className="v-toggle-list">
+                  <ToggleRow
+                    label={t('settings.enableBuiltInAiFallback')}
+                    checked={Boolean(settings.enableBuiltInAiFallback)}
+                    onChange={(checked) => onUpdate({ enableBuiltInAiFallback: checked })}
+                  />
                 </div>
-                <div className="v-card-footer">
+                <div className="v-inline-meta">
                   <span className="v-footer-note">
                     {t('settings.aiStatusPrefix')}{' '}
                     <strong>{t(`settings.builtInAiStatus.${builtInAiAvailability}`)}</strong>
@@ -479,64 +466,58 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             )}
 
             {activeTab === 'export' && (
-              <section className="v-card">
-                <div className="v-card-body">
-                  <h3 className="v-card-title">{t('settings.exportGroup')}</h3>
-                  <p className="v-card-desc">{t('settings.tabDescriptions.export')}</p>
-                  <div className="v-fields-grid v-fields-2">
-                    <label className="v-field">
-                      <span>{t('settings.csvDelimiter')}</span>
-                      <select
-                        className="select"
-                        value={settings.csvDelimiter}
-                        onChange={(e) => onUpdate({ csvDelimiter: e.target.value as CsvDelimiter })}
-                      >
-                        <option value=",">{t('settings.delimiterComma')}</option>
-                        <option value=";">{t('settings.delimiterSemicolon')}</option>
-                        <option value={'\t'}>{t('settings.delimiterTab')}</option>
-                      </select>
-                    </label>
-                    <label className="v-field">
-                      <span>{t('settings.emptyPlaceholderLabel')}</span>
-                      <input
-                        className="input"
-                        placeholder={t('settings.emptyPlaceholderInput')}
-                        value={settings.emptyCellValue}
-                        onChange={(e) => onUpdate({ emptyCellValue: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                  <div className="v-toggle-list">
-                    <ToggleRow
-                      label={t('settings.csvIncludeBom')}
-                      checked={settings.csvIncludeBom}
-                      onChange={(checked) => onUpdate({ csvIncludeBom: checked })}
+              <section className="v-section">
+                <h3 className="v-section-title">{t('settings.exportGroup')}</h3>
+                <div className="v-fields-grid v-fields-2">
+                  <label className="v-field">
+                    <span>{t('settings.csvDelimiter')}</span>
+                    <select
+                      className="select"
+                      value={settings.csvDelimiter}
+                      onChange={(e) => onUpdate({ csvDelimiter: e.target.value as CsvDelimiter })}
+                    >
+                      <option value=",">{t('settings.delimiterComma')}</option>
+                      <option value=";">{t('settings.delimiterSemicolon')}</option>
+                      <option value={'\t'}>{t('settings.delimiterTab')}</option>
+                    </select>
+                  </label>
+                  <label className="v-field">
+                    <span>{t('settings.emptyPlaceholderLabel')}</span>
+                    <input
+                      className="input"
+                      placeholder={t('settings.emptyPlaceholderInput')}
+                      value={settings.emptyCellValue}
+                      onChange={(e) => onUpdate({ emptyCellValue: e.target.value })}
                     />
-                    <ToggleRow
-                      label={t('settings.includeSourceUrl')}
-                      checked={settings.includeSourceUrl}
-                      onChange={(checked) => onUpdate({ includeSourceUrl: checked })}
-                    />
-                  </div>
+                  </label>
+                </div>
+                <div className="v-toggle-list">
+                  <ToggleRow
+                    label={t('settings.csvIncludeBom')}
+                    checked={settings.csvIncludeBom}
+                    onChange={(checked) => onUpdate({ csvIncludeBom: checked })}
+                  />
+                  <ToggleRow
+                    label={t('settings.includeSourceUrl')}
+                    checked={settings.includeSourceUrl}
+                    onChange={(checked) => onUpdate({ includeSourceUrl: checked })}
+                  />
                 </div>
               </section>
             )}
 
             {activeTab === 'logs' && (
               <>
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.loggingGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.detailedLoggingHint')}</p>
-                    <div className="v-toggle-list">
-                      <ToggleRow
-                        label={t('settings.detailedLogging')}
-                        checked={settings.detailedLogging}
-                        onChange={(checked) => onUpdate({ detailedLogging: checked })}
-                      />
-                    </div>
+                <section className="v-section">
+                  <div className="v-toggle-list v-toggle-list-flush">
+                    <ToggleRow
+                      label={t('settings.detailedLogging')}
+                      description={t('settings.detailedLoggingHint')}
+                      checked={settings.detailedLogging}
+                      onChange={(checked) => onUpdate({ detailedLogging: checked })}
+                    />
                   </div>
-                  <div className="v-card-footer">
+                  <div className="v-inline-meta">
                     <span className="v-footer-note tabular-nums">
                       {logsStatus || t('settings.logsSummary', { count: storageSummary.logs ?? 0 })}
                     </span>
@@ -555,68 +536,67 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </div>
                 </section>
 
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <div className="v-logs-head">
-                      <h3 className="v-card-title">{t('settings.recentLogsGroup')}</h3>
-                      <div className="v-logs-controls">
-                        {logSessions.length > 0 && (
-                          <select
-                            className="select v-logs-session"
-                            aria-label={t('settings.logSessionLabel')}
-                            value={selectedLogSessionId}
-                            onChange={(e) => {
-                              const nextId = e.target.value;
-                              setSelectedLogSessionId(nextId);
-                              void loadLogs(nextId);
-                            }}
-                          >
-                            {logSessions.map((sess) => (
-                              <option key={sess.id} value={sess.id}>
-                                {sess.config.name || sess.id}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <div className="v-segmented v-segmented-sm" role="group" aria-label={t('settings.logLevelLabel')}>
-                          {(['all', 'info', 'warn', 'error'] as const).map((level) => (
-                            <button
-                              key={level}
-                              type="button"
-                              className={`v-segmented-btn${logLevelFilter === level ? ' is-active' : ''}`}
-                              onClick={() => setLogLevelFilter(level)}
-                            >
-                              {t(`settings.logLevels.${level}`)}
-                            </button>
+                <section className="v-section">
+                  <div className="v-logs-head">
+                    <h3 className="v-section-title">{t('settings.recentLogsGroup')}</h3>
+                    <div className="v-logs-controls">
+                      {logSessions.length > 0 && (
+                        <select
+                          className="select v-logs-session"
+                          aria-label={t('settings.logSessionLabel')}
+                          value={selectedLogSessionId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedLogSessionId(nextId);
+                            void loadLogs(nextId);
+                          }}
+                        >
+                          {logSessions.map((sess) => (
+                            <option key={sess.id} value={sess.id}>
+                              {sess.config.name || sess.id}
+                            </option>
                           ))}
-                        </div>
+                        </select>
+                      )}
+                      <div className="v-segmented v-segmented-sm" role="group" aria-label={t('settings.logLevelLabel')}>
+                        {(['all', 'info', 'warn', 'error'] as const).map((level) => (
+                          <button
+                            key={level}
+                            type="button"
+                            className={`v-segmented-btn${logLevelFilter === level ? ' is-active' : ''}`}
+                            onClick={() => setLogLevelFilter(level)}
+                          >
+                            {t(`settings.logLevels.${level}`)}
+                          </button>
+                        ))}
                       </div>
                     </div>
-
-                    {loadingLogs ? (
-                      <p className="v-card-desc v-empty-note">{t('settings.logsLoading')}</p>
-                    ) : filteredLogs.length === 0 ? (
-                      <p className="v-card-desc v-empty-note">{t('settings.logsEmpty')}</p>
-                    ) : (
-                      <div className="v-logs-box" role="log" aria-live="polite">
-                        <ul className="logs-list">
-                          {filteredLogs.map((entry) => (
-                            <li key={entry.id} className="log-entry-row">
-                              <span className="log-entry-time tabular-nums">{formatLogTime(entry.ts)}</span>
-                              <span className={`log-entry-level log-level-tag-${entry.level}`}>
-                                {entry.level.toUpperCase()}
-                              </span>
-                              <span className="log-entry-event">{entry.event}</span>
-                              <span className="log-entry-msg" title={entry.message}>
-                                {entry.message}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
                   </div>
-                  <div className="v-card-footer">
+
+                  {loadingLogs ? (
+                    <p className="v-empty-inline">{t('settings.logsLoading')}</p>
+                  ) : filteredLogs.length === 0 ? (
+                    <p className="v-empty-inline">{t('settings.logsEmpty')}</p>
+                  ) : (
+                    <div className="v-logs-box" role="log" aria-live="polite">
+                      <ul className="logs-list">
+                        {filteredLogs.map((entry) => (
+                          <li key={entry.id} className="log-entry-row">
+                            <span className="log-entry-time tabular-nums">{formatLogTime(entry.ts)}</span>
+                            <span className={`log-entry-level log-level-tag-${entry.level}`}>
+                              {entry.level.toUpperCase()}
+                            </span>
+                            <span className="log-entry-event">{entry.event}</span>
+                            <span className="log-entry-msg" title={entry.message}>
+                              {entry.message}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="v-inline-meta">
                     <span className="v-footer-note tabular-nums">
                       {t('settings.logsShowing', { count: filteredLogs.length })}
                     </span>
@@ -647,13 +627,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
             {activeTab === 'data' && (
               <>
-                <section className="v-card">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.siteAccessGroup')}</h3>
-                    <p className="v-card-desc">{t('settings.siteAccessHint')}</p>
-                    {grantedOrigins.length === 0 ? (
-                      <p className="v-empty-inline">{t('settings.siteAccessEmpty')}</p>
-                    ) : (
+                <section className="v-section">
+                  <h3 className="v-section-title">{t('settings.siteAccessGroup')}</h3>
+                  <p className="v-section-desc">{t('settings.siteAccessHint')}</p>
+                  {grantedOrigins.length === 0 ? (
+                    <p className="v-empty-inline">{t('settings.siteAccessEmpty')}</p>
+                  ) : (
+                    <>
                       <ul className="v-origin-list">
                         {grantedOrigins.map((origin) => (
                           <li key={origin} className="v-origin-row">
@@ -672,43 +652,42 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           </li>
                         ))}
                       </ul>
-                    )}
-                  </div>
-                  {grantedOrigins.length > 0 && (
-                    <div className="v-card-footer">
-                      <span className="v-footer-note tabular-nums">
-                        {t('settings.grantedOriginsCount', { count: grantedOrigins.length })}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-secondary"
-                        disabled={isRunning}
-                        onClick={onRevokeAllOrigins}
-                      >
-                        {t('settings.revokeAllOrigins')}
-                      </button>
-                    </div>
+                      <div className="v-inline-meta">
+                        <span className="v-footer-note tabular-nums">
+                          {t('settings.grantedOriginsCount', { count: grantedOrigins.length })}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          disabled={isRunning}
+                          onClick={onRevokeAllOrigins}
+                        >
+                          {t('settings.revokeAllOrigins')}
+                        </button>
+                      </div>
+                    </>
                   )}
                 </section>
 
-                <section className="v-card v-card-danger">
-                  <div className="v-card-body">
-                    <h3 className="v-card-title">{t('settings.storageGroup')}</h3>
-                    <p className="v-card-desc">
-                      <Trans
-                        i18nKey="settings.storageSummary"
-                        values={{
-                          sessions: storageSummary.sessions,
-                          sessionLabel: t('units.sessionWord', { count: storageSummary.sessions }),
-                          rows: storageSummary.rows,
-                          rowLabel: t('units.rowWord', { count: storageSummary.rows })
-                        }}
-                        components={{ strong: <strong /> }}
-                      />
-                    </p>
-                  </div>
-                  <div className="v-card-footer v-card-footer-danger">
-                    <span className="v-footer-note">{t('settings.clearHistoryHint')}</span>
+                <section className="v-section v-section-danger">
+                  <div className="v-danger-row">
+                    <div className="v-toggle-copy">
+                      <h3 className="v-section-title">{t('settings.storageGroup')}</h3>
+                      <p className="v-section-desc">
+                        <Trans
+                          i18nKey="settings.storageSummary"
+                          values={{
+                            sessions: storageSummary.sessions,
+                            sessionLabel: t('units.sessionWord', { count: storageSummary.sessions }),
+                            rows: storageSummary.rows,
+                            rowLabel: t('units.rowWord', { count: storageSummary.rows })
+                          }}
+                          components={{ strong: <strong /> }}
+                        />
+                        {' — '}
+                        {t('settings.clearHistoryHint')}
+                      </p>
+                    </div>
                     <div className="v-footer-actions">
                       {!confirmClear ? (
                         <button

@@ -127,7 +127,7 @@ export const PopupPanel: React.FC<PopupPanelProps> = ({
       {(title || showCloseButton || headerMeta) && (
         <div className="popup-panel-header">
           <div className="popup-panel-header-title">
-            {title && <strong>{title}</strong>}
+            {title && <span className="popup-panel-title">{title}</span>}
             {headerMeta}
           </div>
           {showCloseButton && (

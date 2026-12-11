@@ -146,15 +146,12 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
         anchorEl={triggerEl}
         onClose={handleClose}
         ariaLabel={t('datasets.title')}
+        title={t('datasets.title')}
+        headerMeta={<span className="popup-panel-count tabular-nums">{sessions.length}</span>}
         role="menu"
         placement="bottom-end"
         className="datasets-popover datasets-popover-wide"
       >
-        <div className="datasets-popover-header">
-          <span className="datasets-popover-title">{t('datasets.title')}</span>
-          <span className="datasets-popover-count">{sessions.length}</span>
-        </div>
-
           {sessions.length === 0 ? (
             <div className="datasets-empty">{t('datasets.empty')}</div>
           ) : (

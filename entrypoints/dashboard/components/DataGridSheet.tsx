@@ -564,7 +564,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               </button>
               <button
                 type="button"
-                className="btn btn-sm bg-(--ink)"
+                className="btn btn-sm btn-secondary"
                 disabled={isRunning}
                 onClick={onPickNext}
               >

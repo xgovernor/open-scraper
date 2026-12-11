@@ -123,15 +123,12 @@ export const RecipesMenu: React.FC<RecipesMenuProps> = ({
         anchorEl={triggerEl}
         onClose={handleClose}
         ariaLabel={t('recipes.title')}
+        title={t('recipes.title')}
+        headerMeta={<span className="popup-panel-count tabular-nums">{recipes.length}</span>}
         role="menu"
         placement="bottom-end"
         className="datasets-popover recipes-popover"
       >
-        <div className="datasets-popover-header">
-          <span className="datasets-popover-title">{t('recipes.title')}</span>
-          <span className="datasets-popover-count">{recipes.length}</span>
-        </div>
-
           <div className="recipes-toolbar">
             <button
               type="button"

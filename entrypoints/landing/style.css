@@ -4,10 +4,10 @@
   --subtle: #edf2ee;
   --ink: #17211a;
   --muted: #5a675e;
-  --line: #d6dfd8;
+  --line: #e2e7e3;
   --accent: #1f7a4d;
   --accent-hover: #18633e;
-  --accent-soft: #e6f4ec;
+  --accent-soft: #e9f5ee;
   --accent-ink: #ffffff;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
@@ -16,15 +16,15 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: #121816;
-  --surface: #18211d;
-  --subtle: #1f2b26;
-  --ink: #e6efea;
-  --muted: #9aaaa2;
-  --line: #293732;
+  --bg: #111715;
+  --surface: #171f1c;
+  --subtle: #1e2925;
+  --ink: #e8f0eb;
+  --muted: #93a39b;
+  --line: #26322d;
   --accent: #4db07a;
   --accent-hover: #63c18d;
-  --accent-soft: #1c3228;
+  --accent-soft: #1b3127;
   --accent-ink: #0f1714;
 }
 
@@ -111,23 +111,23 @@ body,
 }
 
 .theme-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  transition: color 150ms ease, background 150ms ease;
 }
 
 .theme-btn:hover {
   color: var(--ink);
-  border-color: var(--muted);
+  background: var(--subtle);
 }
 
 .theme-btn:focus-visible,
@@ -181,10 +181,10 @@ body,
 .btn-primary,
 .btn-secondary {
   appearance: none;
-  border-radius: 8px;
-  padding: 11px 18px;
+  border-radius: 6px;
+  padding: 10px 16px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
@@ -440,8 +440,8 @@ body,
 .ai-status-box {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 18px 20px;
+  border-radius: 8px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
