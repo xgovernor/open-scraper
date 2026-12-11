@@ -535,24 +535,26 @@ body {
   height: 28px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
 }
 
 .pill-icon-btn:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-color: var(--control-border);
   color: var(--ink);
 }
 
 .pill-icon-btn[aria-expanded='true'] {
   color: var(--accent);
   background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
 }
 
 .datasets-menu-wrap {
