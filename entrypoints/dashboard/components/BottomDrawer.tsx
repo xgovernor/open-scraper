@@ -10,6 +10,7 @@ interface BottomDrawerProps {
   children: React.ReactNode;
   initialHeightVh?: number;
   minHeightPx?: number;
+  bodyClassName?: string;
 }
 
 const CLOSE_ANIMATION_MS = 180;
@@ -22,7 +23,8 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
   headerActions,
   children,
   initialHeightVh = 62,
-  minHeightPx = 240
+  minHeightPx = 240,
+  bodyClassName
 }) => {
   const { t } = useTranslation();
   const [rendered, setRendered] = useState(open);
@@ -154,7 +156,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
           </div>
         </div>
 
-        <div className="bottom-drawer-body">{children}</div>
+        <div className={`bottom-drawer-body${bodyClassName ? ` ${bodyClassName}` : ''}`}>{children}</div>
       </aside>
     </div>
   );

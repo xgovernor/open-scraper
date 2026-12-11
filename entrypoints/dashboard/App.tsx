@@ -172,6 +172,7 @@ export const App: React.FC = () => {
         builtInAiProgress={engine.builtInAiProgress}
         onDownloadBuiltInAi={() => void engine.downloadBuiltInAi()}
         storageSummary={engine.storageSummary}
+        activeSessionId={engine.activeSession?.id ?? null}
         grantedOrigins={engine.grantedOrigins}
         isRunning={engine.isRunning}
         onClose={() => setSettingsOpen(false)}
@@ -179,6 +180,7 @@ export const App: React.FC = () => {
         onReset={engine.resetExtensionSettings}
         onClearHistory={engine.clearHistory}
         onDownloadLogs={engine.downloadLogs}
+        onRefreshStorage={() => void engine.refreshStorageSummary()}
         onOpenExtensionSettings={() => void engine.openExtensionSettings()}
         onRevokeOrigin={(origin) => void engine.revokeSiteOrigin(origin)}
         onRevokeAllOrigins={() => void engine.revokeAllSiteOrigins()}

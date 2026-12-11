@@ -354,7 +354,7 @@ export const Landing: React.FC = () => {
               </p>
               <ol className="ai-inline-steps">
                 <li>Use Chrome desktop with Prompt API support (enable <code>chrome://flags/#prompt-api-for-gemini-nano</code> if needed).</li>
-                <li>Turn on <strong>Chrome Built-in AI detail fallback</strong> in <strong>Settings → Crawl &amp; AI</strong> or Details mode options.</li>
+                <li>Turn on <strong>Chrome Built-in AI detail fallback</strong> in <strong>Settings → Local AI</strong> or Details mode options.</li>
                 <li>Download Gemini Nano once below or in Settings. Firefox and other browsers skip AI silently.</li>
               </ol>
             </div>
@@ -405,7 +405,7 @@ export const Landing: React.FC = () => {
           <div className="section-intro">
             <h2 id="privacy-heading" className="section-heading">Private by default</h2>
             <p className="section-sub">
-              Manage General, Crawl &amp; AI, Export, and Data &amp; Access preferences directly from the dashboard Settings panel.
+              Manage General, Appearance, Scraping, Local AI, Export, Logs, and Data &amp; Access preferences directly from the Settings sidebar.
             </p>
           </div>
 

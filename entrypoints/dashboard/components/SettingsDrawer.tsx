@@ -1,8 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
 import { SUPPORTED_LANGUAGES } from '../../../shared/i18n';
-import type { CsvDelimiter, ExtensionSettings, LanguageSetting } from '../../../shared/types';
+import type {
+  CsvDelimiter,
+  ExtensionSettings,
+  LanguageSetting,
+  ScrapeLogEntry,
+  SessionState,
+  ThemeSetting
+} from '../../../shared/types';
+import { clearSessionLogs, getAllSessions, getSessionLogs } from '../../../storage/db';
 import { BottomDrawer } from './BottomDrawer';
 
 interface SettingsDrawerProps {
@@ -14,6 +22,7 @@ interface SettingsDrawerProps {
   builtInAiProgress: number | null;
   onDownloadBuiltInAi: () => void;
   storageSummary: { sessions: number; rows: number; logs?: number };
+  activeSessionId?: string | null;
   grantedOrigins: string[];
   isRunning: boolean;
   onClose: () => void;
@@ -21,14 +30,90 @@ interface SettingsDrawerProps {
   onReset: () => void;
   onClearHistory: () => Promise<void>;
   onDownloadLogs: () => Promise<string>;
+  onRefreshStorage?: () => void;
   onOpenExtensionSettings: () => void;
   onRevokeOrigin: (origin: string) => void;
   onRevokeAllOrigins: () => void;
 }
 
-type SettingsTabId = 'general' | 'crawl' | 'export' | 'data';
+type SettingsTabId = 'general' | 'appearance' | 'scraping' | 'ai' | 'export' | 'logs' | 'data';
+type LogLevelFilter = 'all' | 'info' | 'warn' | 'error';
 
-const SETTINGS_TABS: readonly SettingsTabId[] = ['general', 'crawl', 'export', 'data'];
+const SETTINGS_TABS: readonly SettingsTabId[] = [
+  'general',
+  'appearance',
+  'scraping',
+  'ai',
+  'export',
+  'logs',
+  'data'
+];
+
+function renderNavIcon(tabId: SettingsTabId): React.ReactNode {
+  switch (tabId) {
+    case 'general':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6" />
+          <circle cx="9" cy="6" r="2" fill="currentColor" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <circle cx="15" cy="12" r="2" fill="currentColor" />
+          <line x1="4" y1="18" x2="20" y2="18" />
+          <circle cx="11" cy="18" r="2" fill="currentColor" />
+        </svg>
+      );
+    case 'appearance':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+      );
+    case 'scraping':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+        </svg>
+      );
+    case 'ai':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="7" y="7" width="10" height="10" rx="2" />
+          <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" />
+        </svg>
+      );
+    case 'export':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+      );
+    case 'logs':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="4 17 10 11 4 5" />
+          <line x1="12" y1="19" x2="20" y2="19" />
+        </svg>
+      );
+    case 'data':
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="8" ry="3" />
+          <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+          <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+        </svg>
+      );
+  }
+}
+
+function formatLogTime(ts: string): string {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return ts;
+  return date.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   open,
@@ -39,6 +124,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   builtInAiProgress,
   onDownloadBuiltInAi,
   storageSummary,
+  activeSessionId,
   grantedOrigins,
   isRunning,
   onClose,
@@ -46,6 +132,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onReset,
   onClearHistory,
   onDownloadLogs,
+  onRefreshStorage,
   onOpenExtensionSettings,
   onRevokeOrigin,
   onRevokeAllOrigins
@@ -55,6 +142,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [confirmClear, setConfirmClear] = useState(false);
   const [logsStatus, setLogsStatus] = useState<string | null>(null);
 
+  // Logs tab state
+  const [logSessions, setLogSessions] = useState<SessionState[]>([]);
+  const [selectedLogSessionId, setSelectedLogSessionId] = useState<string>('');
+  const [logEntries, setLogEntries] = useState<ScrapeLogEntry[]>([]);
+  const [logLevelFilter, setLogLevelFilter] = useState<LogLevelFilter>('all');
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
   useEffect(() => {
     if (!open) {
       setConfirmClear(false);
@@ -62,13 +156,67 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     }
   }, [open]);
 
+  const loadLogs = useCallback(
+    async (explicitSessionId?: string) => {
+      setLoadingLogs(true);
+      try {
+        const sessions = await getAllSessions();
+        setLogSessions(sessions);
+        const preferred =
+          explicitSessionId ||
+          selectedLogSessionId ||
+          (activeSessionId && sessions.some((s) => s.id === activeSessionId) ? activeSessionId : '') ||
+          sessions[0]?.id ||
+          '';
+
+        const targetId = sessions.some((s) => s.id === preferred) ? preferred : sessions[0]?.id || '';
+        setSelectedLogSessionId(targetId);
+
+        if (!targetId) {
+          setLogEntries([]);
+          return;
+        }
+        const entries = await getSessionLogs(targetId, 300);
+        setLogEntries(entries.slice(-300).reverse());
+      } catch {
+        setLogEntries([]);
+      } finally {
+        setLoadingLogs(false);
+      }
+    },
+    [activeSessionId, selectedLogSessionId]
+  );
+
+  useEffect(() => {
+    if (open && activeTab === 'logs') {
+      void loadLogs();
+    }
+  }, [open, activeTab, loadLogs]);
+
+  const filteredLogs = useMemo(() => {
+    if (logLevelFilter === 'all') return logEntries;
+    return logEntries.filter((entry) => entry.level === logLevelFilter);
+  }, [logEntries, logLevelFilter]);
+
+  const handleClearSelectedLogs = async () => {
+    if (!selectedLogSessionId) return;
+    await clearSessionLogs(selectedLogSessionId);
+    setLogEntries([]);
+    setLogsStatus(t('settings.logsCleared'));
+    onRefreshStorage?.();
+  };
+
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    const isNext = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+    const isPrev = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
+    if (!isNext && !isPrev) return;
     event.preventDefault();
-    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    const delta = isNext ? 1 : -1;
     const nextIndex = (currentIndex + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length;
     setActiveTab(SETTINGS_TABS[nextIndex]);
   };
+
+  const currentTheme: ThemeSetting = settings.theme === 'dark' ? 'dark' : 'light';
 
   return (
     <BottomDrawer
@@ -77,15 +225,21 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       ariaLabel={t('settings.title')}
       onClose={onClose}
       initialHeightVh={82}
-      minHeightPx={360}
+      minHeightPx={380}
+      bodyClassName="settings-drawer-body"
       headerActions={
         <button type="button" className="btn btn-sm btn-secondary" onClick={onReset}>
           {t('settings.resetDefaults')}
         </button>
       }
     >
-      <div className="settings-tabs-layout">
-        <div className="settings-tablist" role="tablist" aria-label={t('settings.tabsAria')}>
+      <div className="settings-sidebar-layout">
+        <nav
+          className="settings-sidebar"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={t('settings.tabsAria')}
+        >
           {SETTINGS_TABS.map((tabId, index) => {
             const isActive = activeTab === tabId;
             return (
@@ -97,48 +251,35 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 aria-selected={isActive}
                 aria-controls={`settings-panel-${tabId}`}
                 tabIndex={isActive ? 0 : -1}
-                className={`settings-tab-btn${isActive ? ' is-active' : ''}`}
+                className={`settings-nav-item${isActive ? ' is-active' : ''}`}
                 onClick={() => setActiveTab(tabId)}
                 onKeyDown={(e) => handleTabKeyDown(e, index)}
               >
-                {t(`settings.tabs.${tabId}`)}
+                <span className="settings-nav-icon">{renderNavIcon(tabId)}</span>
+                <span className="settings-nav-label">{t(`settings.tabs.${tabId}`)}</span>
+                {tabId === 'logs' && typeof storageSummary.logs === 'number' && storageSummary.logs > 0 && (
+                  <span className="settings-nav-count tabular-nums">{storageSummary.logs}</span>
+                )}
               </button>
             );
           })}
-        </div>
+        </nav>
 
         <div
           id={`settings-panel-${activeTab}`}
           role="tabpanel"
           aria-labelledby={`settings-tab-${activeTab}`}
-          className="settings-tabpanel"
+          className="settings-content"
         >
-          {activeTab === 'general' && (
-            <div className="settings-grid">
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.languageGroup')}</h3>
-                <div className="setting-lang-row">
-                  <label className="setting-field">
-                    <span>{t('settings.languageLabel')}</span>
-                    <select
-                      className="select"
-                      value={settings.language}
-                      onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
-                    >
-                      <option value="auto">{t('settings.languageAuto')}</option>
-                      {SUPPORTED_LANGUAGES.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.nativeLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <span className="muted small">{t('settings.languageHint')}</span>
-                </div>
-              </section>
+          <header className="settings-panel-header">
+            <h3 className="settings-panel-title">{t(`settings.tabs.${activeTab}`)}</h3>
+            <p className="settings-panel-desc">{t(`settings.tabDescriptions.${activeTab}`)}</p>
+          </header>
 
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.inspectionGroup')}</h3>
+          {activeTab === 'general' && (
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.inspectionGroup')}</h4>
                 <div className="settings-check-grid">
                   <label className="setting-check">
                     <input
@@ -195,15 +336,76 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
           )}
 
-          {activeTab === 'crawl' && (
-            <div className="settings-grid">
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.crawlGroup')}</h3>
+          {activeTab === 'appearance' && (
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.themeGroup')}</h4>
+                <div className="theme-choice-grid" role="radiogroup" aria-label={t('settings.themeGroup')}>
+                  {(['light', 'dark'] as const).map((mode) => {
+                    const selected = currentTheme === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        className={`theme-choice-card${selected ? ' is-selected' : ''}`}
+                        onClick={() => onUpdate({ theme: mode })}
+                      >
+                        <div className={`theme-preview theme-preview-${mode}`} aria-hidden="true">
+                          <span className="theme-preview-bar" />
+                          <span className="theme-preview-rows">
+                            <span />
+                            <span />
+                          </span>
+                        </div>
+                        <div className="theme-choice-meta">
+                          <span className="theme-choice-title">
+                            {mode === 'light' ? t('settings.themeLight') : t('settings.themeDark')}
+                          </span>
+                          <span className="muted small">
+                            {mode === 'light' ? t('settings.themeLightHint') : t('settings.themeDarkHint')}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="settings-group">
+                <h4>{t('settings.languageGroup')}</h4>
+                <div className="setting-lang-row">
+                  <label className="setting-field">
+                    <span>{t('settings.languageLabel')}</span>
+                    <select
+                      className="select"
+                      value={settings.language}
+                      onChange={(e) => onUpdate({ language: e.target.value as LanguageSetting })}
+                    >
+                      <option value="auto">{t('settings.languageAuto')}</option>
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.nativeLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span className="muted small">{t('settings.languageHint')}</span>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'scraping' && (
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.crawlGroup')}</h4>
                 <div className="setting-row-3">
                   <label className="setting-field">
                     <span>{t('settings.defaultDelay')}</span>
                     <input
-                      className="input"
+                      className="input tabular-nums"
                       type="number"
                       min={0}
                       value={settings.defaultDelayMs}
@@ -213,7 +415,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <label className="setting-field">
                     <span>{t('settings.defaultJitter')}</span>
                     <input
-                      className="input"
+                      className="input tabular-nums"
                       type="number"
                       min={0}
                       value={settings.defaultJitterMs}
@@ -223,7 +425,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <label className="setting-field">
                     <span>{t('settings.defaultTimeout')}</span>
                     <input
-                      className="input"
+                      className="input tabular-nums"
                       type="number"
                       min={1000}
                       value={settings.defaultTimeoutMs}
@@ -235,7 +437,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <label className="setting-field">
                     <span>{t('settings.defaultMaxRetries')}</span>
                     <input
-                      className="input"
+                      className="input tabular-nums"
                       type="number"
                       min={0}
                       value={settings.defaultMaxRetries}
@@ -245,7 +447,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <label className="setting-field">
                     <span>{t('settings.defaultConcurrency')}</span>
                     <input
-                      className="input"
+                      className="input tabular-nums"
                       type="number"
                       min={1}
                       max={5}
@@ -305,9 +507,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   )}
                 </div>
               </section>
+            </div>
+          )}
 
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.aiGroup')}</h3>
+          {activeTab === 'ai' && (
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.aiGroup')}</h4>
                 <label className="setting-check">
                   <input
                     type="checkbox"
@@ -321,6 +527,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     </span>
                   </span>
                 </label>
+                <p className="muted small settings-note">{t('settings.aiPrivacyHint')}</p>
+
                 {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && (
                   <div className="setting-hint-row">
                     <button
@@ -340,9 +548,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
 
           {activeTab === 'export' && (
-            <div className="settings-grid">
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.exportGroup')}</h3>
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.exportGroup')}</h4>
                 <div className="setting-row-2">
                   <label className="setting-field">
                     <span>{t('settings.csvDelimiter')}</span>
@@ -386,10 +594,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
           )}
 
-          {activeTab === 'data' && (
-            <div className="settings-grid">
+          {activeTab === 'logs' && (
+            <div className="settings-stack">
               <section className="settings-group">
-                <h3>{t('settings.loggingGroup')}</h3>
+                <h4>{t('settings.loggingGroup')}</h4>
                 <label className="setting-check">
                   <input
                     type="checkbox"
@@ -399,6 +607,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <span>{t('settings.detailedLogging')}</span>
                 </label>
                 <span className="muted small">{t('settings.detailedLoggingHint')}</span>
+
                 <div className="row-actions">
                   <button
                     type="button"
@@ -412,13 +621,97 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   >
                     {t('settings.downloadLogs')}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    disabled={loadingLogs}
+                    onClick={() => void loadLogs(selectedLogSessionId)}
+                  >
+                    {t('settings.refreshLogs')}
+                  </button>
+                  {selectedLogSessionId && logEntries.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      disabled={isRunning}
+                      onClick={() => void handleClearSelectedLogs()}
+                    >
+                      {t('settings.clearSessionLogs')}
+                    </button>
+                  )}
                   {logsStatus && <span className="muted small">{logsStatus}</span>}
                 </div>
               </section>
 
               <section className="settings-group">
-                <h3>{t('settings.storageGroup')}</h3>
-                <p className="muted small" style={{ margin: 0 }}>
+                <div className="logs-viewer-toolbar">
+                  <h4>{t('settings.recentLogsGroup')}</h4>
+                  <div className="logs-viewer-controls">
+                    {logSessions.length > 0 && (
+                      <select
+                        className="select logs-session-select"
+                        aria-label={t('settings.logSessionLabel')}
+                        value={selectedLogSessionId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedLogSessionId(nextId);
+                          void loadLogs(nextId);
+                        }}
+                      >
+                        {logSessions.map((sess) => (
+                          <option key={sess.id} value={sess.id}>
+                            {sess.config.name || sess.id}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <div className="logs-level-filters" role="group" aria-label={t('settings.logLevelLabel')}>
+                      {(['all', 'info', 'warn', 'error'] as const).map((level) => (
+                        <button
+                          key={level}
+                          type="button"
+                          className={`logs-level-btn${logLevelFilter === level ? ' is-active' : ''}`}
+                          onClick={() => setLogLevelFilter(level)}
+                        >
+                          {t(`settings.logLevels.${level}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {loadingLogs ? (
+                  <p className="muted small settings-note">{t('settings.logsLoading')}</p>
+                ) : filteredLogs.length === 0 ? (
+                  <p className="muted small settings-note">{t('settings.logsEmpty')}</p>
+                ) : (
+                  <div className="logs-list-wrap" role="log" aria-live="polite">
+                    <ul className="logs-list">
+                      {filteredLogs.map((entry) => (
+                        <li key={entry.id} className={`log-entry-row log-level-${entry.level}`}>
+                          <span className="log-entry-time tabular-nums">{formatLogTime(entry.ts)}</span>
+                          <span className={`log-entry-level log-level-tag-${entry.level}`}>
+                            {entry.level.toUpperCase()}
+                          </span>
+                          <span className="log-entry-event">{entry.event}</span>
+                          <span className="log-entry-msg" title={entry.message}>
+                            {entry.message}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'data' && (
+            <div className="settings-stack">
+              <section className="settings-group">
+                <h4>{t('settings.storageGroup')}</h4>
+                <p className="muted small settings-note">
                   <Trans
                     i18nKey="settings.storageSummary"
                     values={{
@@ -431,7 +724,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   />
                 </p>
                 {typeof storageSummary.logs === 'number' && storageSummary.logs > 0 && (
-                  <p className="muted small" style={{ margin: 0 }}>
+                  <p className="muted small settings-note tabular-nums">
                     {t('settings.logsSummary', { count: storageSummary.logs })}
                   </p>
                 )}
@@ -465,15 +758,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </div>
               </section>
 
-              <section className="settings-group settings-group-full">
-                <h3>{t('settings.siteAccessGroup')}</h3>
-                <p className="muted small" style={{ margin: 0 }}>
-                  {t('settings.siteAccessHint')}
-                </p>
+              <section className="settings-group">
+                <h4>{t('settings.siteAccessGroup')}</h4>
+                <p className="muted small settings-note">{t('settings.siteAccessHint')}</p>
                 {grantedOrigins.length === 0 ? (
-                  <p className="muted small" style={{ margin: 0 }}>
-                    {t('settings.siteAccessEmpty')}
-                  </p>
+                  <p className="muted small settings-note">{t('settings.siteAccessEmpty')}</p>
                 ) : (
                   <>
                     <ul className="site-access-list">
