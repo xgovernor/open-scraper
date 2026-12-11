@@ -1,4 +1,11 @@
 import { normalizeText } from './normalize';
+import {
+  buildShadowAwareSelector,
+  collectSearchRoots,
+  getBoundaryHost,
+  prefixShadowSelector,
+  querySelectorShadowAll
+} from './shadow';
 import type { AncestorSignature, ContainerDna, ElementDna } from '../shared/types';
 
 export interface DnaResolution {
@@ -154,7 +161,7 @@ function captureAncestors(el: Element, root: ParentNode, limit = 5): AncestorSig
 
 function matchesUniquely(root: ParentNode, selector: string, target: Element): boolean {
   try {
-    const all = Array.from(root.querySelectorAll(selector));
+    const all = querySelectorShadowAll(root, selector);
     return all.length === 1 && all[0] === target;
   } catch {
     return false;
@@ -549,10 +556,13 @@ const HAS_TEXT_RE = /:has-text\((?:"((?:\\.|[^"])*)"|'((?:\\.|[^'])*)')\)\s*$/i;
 export function querySelectorWithText(root: ParentNode, selector: string): HTMLElement[] {
   const trimmed = selector.trim();
   if (!trimmed) return [];
+  if (trimmed.includes('>>>')) {
+    return querySelectorShadowAll(root, trimmed, true) as HTMLElement[];
+  }
   const textMatch = trimmed.match(HAS_TEXT_RE);
   if (!textMatch) {
     try {
-      return Array.from(root.querySelectorAll(trimmed)) as HTMLElement[];
+      return querySelectorShadowAll(root, trimmed) as HTMLElement[];
     } catch {
       return [];
     }
@@ -562,7 +572,7 @@ export function querySelectorWithText(root: ParentNode, selector: string): HTMLE
   const cssPart = trimmed.slice(0, textMatch.index).trim() || '*';
   let candidates: HTMLElement[] = [];
   try {
-    candidates = Array.from(root.querySelectorAll(cssPart)) as HTMLElement[];
+    candidates = querySelectorShadowAll(root, cssPart) as HTMLElement[];
   } catch {
     return [];
   }
@@ -620,13 +630,13 @@ export function resolveElementByDna(
 
   let pool: Element[] = [];
   try {
-    pool = Array.from(root.querySelectorAll(candidateQuery));
+    pool = querySelectorShadowAll(root, candidateQuery, false);
   } catch {
     pool = [];
   }
   if (pool.length === 0 && options.kind === 'detail-field' && dna.labelAnchor) {
     try {
-      pool = Array.from(root.querySelectorAll('dd, td, span, div, p, a, time, li, strong, b'));
+      pool = querySelectorShadowAll(root, 'dd, td, span, div, p, a, time, li, strong, b', false);
     } catch {
       pool = [];
     }
@@ -653,33 +663,47 @@ export function resolveElementByDna(
 }
 
 export function detectNextButton(root: ParentNode = document): { element: HTMLElement; dna: ElementDna; score: number } | null {
-  const candidates = Array.from(
-    root.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
-  ) as HTMLElement[];
-
+  const searchRoots = collectSearchRoots(root, { includeIframes: true });
   let best: { element: HTMLElement; dna: ElementDna; score: number } | null = null;
 
-  for (const el of candidates) {
-    if (isElementDisabled(el)) continue;
-    const text = normalizeText(el.textContent);
-    const rel = el.getAttribute('rel')?.toLowerCase() ?? '';
-    const aria = el.getAttribute('aria-label')?.toLowerCase() ?? '';
-    const title = el.getAttribute('title')?.toLowerCase() ?? '';
-    const cls = Array.from(el.classList).join(' ').toLowerCase();
+  for (const entry of searchRoots) {
+    let candidates: HTMLElement[] = [];
+    try {
+      candidates = Array.from(
+        entry.root.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
+      ) as HTMLElement[];
+    } catch {
+      candidates = [];
+    }
 
-    if (rel === 'prev' || PREV_TEXT_RE.test(text) || /\bprev(ious)?\b/.test(aria)) continue;
+    for (const el of candidates) {
+      if (isElementDisabled(el)) continue;
+      const text = normalizeText(el.textContent);
+      const rel = el.getAttribute('rel')?.toLowerCase() ?? '';
+      const aria = el.getAttribute('aria-label')?.toLowerCase() ?? '';
+      const title = el.getAttribute('title')?.toLowerCase() ?? '';
+      const cls = Array.from(el.classList).join(' ').toLowerCase();
 
-    let score = 0;
-    if (rel === 'next') score += 50;
-    if (/\bnext\b/.test(aria) || /\bnext\b/.test(title)) score += 35;
-    if (/\bnext\b/.test(cls) || el.parentElement?.classList.contains('next')) score += 30;
-    if (NEXT_TEXT_RE.test(text)) score += 40;
-    if (el.closest('nav, .pagination, .pager, .nav-links, [role="navigation"]')) score += 20;
-    if (normalizeHrefPattern(el.getAttribute('href'))?.includes('{n}')) score += 10;
+      if (rel === 'prev' || PREV_TEXT_RE.test(text) || /\bprev(ious)?\b/.test(aria)) continue;
 
-    if (score < 35) continue;
-    if (!best || score > best.score) {
-      best = { element: el, dna: captureElementDna(el, root), score };
+      let score = 0;
+      if (rel === 'next') score += 50;
+      if (/\bnext\b/.test(aria) || /\bnext\b/.test(title)) score += 35;
+      if (/\bnext\b/.test(cls) || el.parentElement?.classList.contains('next')) score += 30;
+      if (NEXT_TEXT_RE.test(text)) score += 40;
+      if (el.closest('nav, .pagination, .pager, .nav-links, [role="navigation"]')) score += 20;
+      if (normalizeHrefPattern(el.getAttribute('href'))?.includes('{n}')) score += 10;
+
+      if (score < 35) continue;
+      if (!best || score > best.score) {
+        const dna = captureElementDna(el, entry.root);
+        if (entry.prefixSelectors.length > 0 && getBoundaryHost(entry.root)) {
+          const shadowSel = buildShadowAwareSelector(el, root.nodeType === 9 ? (root as Document) : document);
+          dna.primarySelector = shadowSel;
+          dna.fallbackSelector = prefixShadowSelector(entry.prefixSelectors, dna.fallbackSelector);
+        }
+        best = { element: el, dna, score };
+      }
     }
   }
 
@@ -749,9 +773,9 @@ export function captureContainerDna(
 }
 
 export function resolveContainerByDna(dna: ContainerDna, root: ParentNode = document): Element[] {
-  // 1. Fast path
+  // 1. Fast path (supports Shadow DOM `>>>` selectors too)
   try {
-    const direct = Array.from(root.querySelectorAll(dna.primarySelector));
+    const direct = querySelectorShadowAll(root, dna.primarySelector, true);
     if (direct.length > 0) return direct;
   } catch {
     // ignore invalid selector
@@ -777,7 +801,7 @@ export function resolveContainerByDna(dna: ContainerDna, root: ParentNode = docu
   // 3. Global repeating class/tag fallback scoped by child tags
   if (dna.itemClasses.length > 0) {
     try {
-      const byClass = Array.from(root.querySelectorAll(itemPart));
+      const byClass = querySelectorShadowAll(root, itemPart, true);
       if (byClass.length >= 2) return byClass;
     } catch {
       // ignore

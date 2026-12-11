@@ -1,3 +1,4 @@
+import { applyFieldTransforms } from '../core/transforms';
 import type { CsvDelimiter, FieldDef, SessionState, StoredRow } from '../shared/types';
 
 export interface ExportFormatOptions {
@@ -39,7 +40,7 @@ export function rowsToCsv(
   }
   for (const row of rows) {
     const vals = fields.map((f) => {
-      const v = row.data[f.id];
+      const v = applyFieldTransforms(row.data[f.id], f.transforms, row.sourceUrl);
       return v === undefined || v === '' ? emptyValue : v;
     });
     const full = includeSourceUrl ? [row.sourceUrl, ...vals] : vals;
@@ -61,7 +62,7 @@ export function rowsToJsonl(
       .map((row) => {
         const obj: Record<string, string> = includeSourceUrl ? { sourceUrl: row.sourceUrl } : {};
         for (const f of fields) {
-          const v = row.data[f.id];
+          const v = applyFieldTransforms(row.data[f.id], f.transforms, row.sourceUrl);
           obj[f.name] = v === undefined || v === '' ? emptyValue : v;
         }
         return JSON.stringify(obj);

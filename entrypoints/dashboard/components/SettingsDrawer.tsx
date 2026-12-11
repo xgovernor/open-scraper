@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
 import { SUPPORTED_LANGUAGES } from '../../../shared/i18n';
 import type { CsvDelimiter, ExtensionSettings, LanguageSetting } from '../../../shared/types';
 import { BottomDrawer } from './BottomDrawer';
@@ -8,6 +9,10 @@ interface SettingsDrawerProps {
   open: boolean;
   settings: ExtensionSettings;
   incognitoAllowed: boolean;
+  builtInAiAvailability: BuiltInAiAvailability;
+  isBuiltInAiDownloading: boolean;
+  builtInAiProgress: number | null;
+  onDownloadBuiltInAi: () => void;
   storageSummary: { sessions: number; rows: number; logs?: number };
   grantedOrigins: string[];
   isRunning: boolean;
@@ -25,6 +30,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   open,
   settings,
   incognitoAllowed,
+  builtInAiAvailability,
+  isBuiltInAiDownloading,
+  builtInAiProgress,
+  onDownloadBuiltInAi,
   storageSummary,
   grantedOrigins,
   isRunning,
@@ -199,6 +208,34 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 />
                 <span>{t('settings.enableFastFetch')}</span>
               </label>
+              <label className="setting-check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.enableBuiltInAiFallback)}
+                  onChange={(e) => onUpdate({ enableBuiltInAiFallback: e.target.checked })}
+                />
+                <span>
+                  {t('settings.enableBuiltInAiFallback')}
+                  {' '}
+                  <span className="muted small">
+                    ({t(`settings.builtInAiStatus.${builtInAiAvailability}`)})
+                  </span>
+                </span>
+              </label>
+              {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && (
+                <div className="setting-hint-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={isBuiltInAiDownloading}
+                    onClick={onDownloadBuiltInAi}
+                  >
+                    {isBuiltInAiDownloading
+                      ? t('settings.downloadingAiModel', { percent: builtInAiProgress ?? 0 })
+                      : t('settings.downloadAiModel')}
+                  </button>
+                </div>
+              )}
               <label className="setting-check">
                 <input
                   type="checkbox"

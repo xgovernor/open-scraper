@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { AgGridReact, type CustomCellRendererProps, type CustomHeaderProps } from 'ag-grid-react';
+import { AgGridReact } from 'ag-grid-react';
 import {
   themeQuartz,
   type ColDef,
@@ -8,9 +8,12 @@ import {
   type GridOptions,
   type GridReadyEvent
 } from 'ag-grid-community';
-import type { FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/types';
+import { applyFieldTransforms } from '../../../core/transforms';
+import type { ColumnTransform, FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/types';
 import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
+import { AddColumnHeader, SerialSelectCell, SerialSelectHeader } from './GridSerialCells';
+import { TransformPopover } from './TransformPopover';
 
 const excelQuartzLightTheme = themeQuartz.withParams({
   spacing: 5,
@@ -53,156 +56,6 @@ const excelQuartzDarkTheme = themeQuartz.withParams({
   chromeBackgroundColor: '#18211d'
 });
 
-interface AddColumnHeaderParams {
-  onAddColumn: () => void;
-}
-
-const AddColumnHeader: React.FC<AddColumnHeaderParams> = ({ onAddColumn }) => {
-  const { t } = useTranslation();
-  return (
-    <button
-      type="button"
-      className="ag-add-col-btn"
-      title={t('grid.addColumn')}
-      aria-label={t('grid.addColumn')}
-      onClick={(e) => {
-        e.stopPropagation();
-        onAddColumn();
-      }}
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 5v14" />
-        <path d="M5 12h14" />
-      </svg>
-    </button>
-  );
-};
-
-interface SerialSelectCellParams extends CustomCellRendererProps<ScrapedRow> {
-  lastSelectedIndexRef: React.MutableRefObject<number | null>;
-}
-
-const SerialSelectCell: React.FC<SerialSelectCellParams> = ({ node, api, lastSelectedIndexRef }) => {
-  const { t } = useTranslation();
-  const [selected, setSelected] = useState<boolean>(() => Boolean(node.isSelected()));
-  const rowIndex = node.rowIndex ?? 0;
-
-  useEffect(() => {
-    setSelected(Boolean(node.isSelected()));
-    const onRowSelected = () => {
-      setSelected(Boolean(node.isSelected()));
-    };
-    node.addEventListener('rowSelected', onRowSelected);
-    return () => {
-      node.removeEventListener('rowSelected', onRowSelected);
-    };
-  }, [node]);
-
-  const handleToggle = (event: React.MouseEvent<HTMLInputElement>) => {
-    event.stopPropagation();
-    const nextChecked = !selected;
-    if (event.shiftKey && lastSelectedIndexRef.current !== null) {
-      const start = Math.min(lastSelectedIndexRef.current, rowIndex);
-      const end = Math.max(lastSelectedIndexRef.current, rowIndex);
-      for (let i = start; i <= end; i++) {
-        api.getDisplayedRowAtIndex(i)?.setSelected(nextChecked);
-      }
-    } else {
-      node.setSelected(nextChecked);
-    }
-    lastSelectedIndexRef.current = rowIndex;
-  };
-
-  return (
-    <div className={`row-serial-swap${selected ? ' is-selected' : ''}`}>
-      <span className="row-serial-num">{rowIndex + 1}</span>
-      <span className="row-serial-check-wrap">
-        <input
-          type="checkbox"
-          className="row-serial-checkbox"
-          checked={selected}
-          aria-label={t('grid.selectRowAria', { row: rowIndex + 1 })}
-          onClick={handleToggle}
-          onChange={() => {
-            // Handled in onClick so shiftKey range selection works reliably.
-          }}
-        />
-      </span>
-    </div>
-  );
-};
-
-const SerialSelectHeader: React.FC<CustomHeaderProps<ScrapedRow>> = ({ api }) => {
-  const { t } = useTranslation();
-  const checkboxRef = useRef<HTMLInputElement | null>(null);
-  const [counts, setCounts] = useState<{ selected: number; total: number }>({
-    selected: 0,
-    total: 0
-  });
-
-  useEffect(() => {
-    const sync = () => {
-      const total = api.getDisplayedRowCount();
-      const selected = api.getSelectedNodes().length;
-      setCounts({ selected, total });
-    };
-    sync();
-    api.addEventListener('selectionChanged', sync);
-    api.addEventListener('modelUpdated', sync);
-    return () => {
-      api.removeEventListener('selectionChanged', sync);
-      api.removeEventListener('modelUpdated', sync);
-    };
-  }, [api]);
-
-  const allSelected = counts.total > 0 && counts.selected >= counts.total;
-  const someSelected = counts.selected > 0 && counts.selected < counts.total;
-
-  useEffect(() => {
-    if (checkboxRef.current) {
-      checkboxRef.current.indeterminate = someSelected;
-    }
-  }, [someSelected]);
-
-  const handleToggleAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-    e.stopPropagation();
-    if (e.target.checked) {
-      api.selectAllFiltered();
-    } else {
-      api.deselectAll();
-    }
-  };
-
-  return (
-    <div className={`row-serial-swap row-serial-header-swap${counts.selected > 0 ? ' is-selected' : ''}`}>
-      <span className="row-serial-num">#</span>
-      <span className="row-serial-check-wrap">
-        <input
-          ref={checkboxRef}
-          type="checkbox"
-          className="row-serial-checkbox"
-          checked={allSelected}
-          disabled={counts.total === 0}
-          aria-label={t('grid.selectAllAria')}
-          title={t('grid.selectAllAria')}
-          onClick={(e) => e.stopPropagation()}
-          onChange={handleToggleAll}
-        />
-      </span>
-    </div>
-  );
-};
-
 interface DataGridSheetProps {
   themeMode: 'light' | 'dark';
   hasActiveTab: boolean;
@@ -229,6 +82,7 @@ interface DataGridSheetProps {
   onExportSelected: (selectedRows: ScrapedRow[]) => void;
   onCopySelected: (selectedRows: ScrapedRow[]) => void;
   onDeleteSelected: (selectedIndices: number[]) => Promise<void>;
+  onUpdateFieldTransforms: (fieldId: string, transforms: ColumnTransform[]) => void;
 }
 
 export const DataGridSheet: React.FC<DataGridSheetProps> = ({
@@ -256,12 +110,14 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   onCopyAll,
   onExportSelected,
   onCopySelected,
-  onDeleteSelected
+  onDeleteSelected,
+  onUpdateFieldTransforms
 }) => {
   const { t, i18n } = useTranslation();
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [transformFieldId, setTransformFieldId] = useState<string | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const sectionRef = useRef<HTMLElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -384,7 +240,34 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         ? t('grid.autoDetected')
         : '';
 
+  const inlineMetaParts: string[] = [];
+  if (candidateInfo) inlineMetaParts.push(candidateInfo);
+  if (currentPreview?.sourceKind === 'shadow') {
+    inlineMetaParts.push(t('grid.sourceKinds.shadow'));
+  } else if (currentPreview?.sourceKind === 'iframe' || (currentPreview?.frameId && currentPreview.frameId > 0)) {
+    inlineMetaParts.push(t('grid.sourceKinds.iframe'));
+  } else if (currentPreview?.sourceKind === 'embedded-json') {
+    inlineMetaParts.push(
+      currentPreview.sourceDetail
+        ? t('grid.sourceKinds.embeddedJsonNamed', { framework: currentPreview.sourceDetail })
+        : t('grid.sourceKinds.embeddedJson')
+    );
+  }
+  if (draftFields.some((f) => f.transforms && f.transforms.length > 0)) {
+    inlineMetaParts.push(t('grid.transformedTag'));
+  }
+  const inlineMetaText = inlineMetaParts.join(' · ');
+
   const fieldIdsKey = draftFields.map((f) => f.id).join('\u0001');
+  const transformsKey = draftFields
+    .map((f) => `${f.id}:${f.transforms?.length ?? 0}:${JSON.stringify(f.transforms ?? [])}`)
+    .join('|');
+  const activeTransformField = transformFieldId
+    ? draftFields.find((f) => f.id === transformFieldId) ?? null
+    : null;
+  const sampleTransformValue = activeTransformField
+    ? String(rows.find((r) => String(r[activeTransformField.id] ?? '').trim())?.[activeTransformField.id] ?? activeTransformField.sampleValue ?? '')
+    : '';
 
   const columnDefs = useMemo<ColDef<ScrapedRow>[]>(() => {
     const rowNumCol: ColDef<ScrapedRow> = {
@@ -409,24 +292,36 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       valueGetter: (params) => (params.node?.rowIndex != null ? params.node.rowIndex + 1 : '')
     };
 
-    const dataCols: ColDef<ScrapedRow>[] = draftFields.map((field) => ({
-      colId: field.id,
-      field: field.id,
-      headerName: field.name || field.id,
-      headerComponent: EditableHeader,
-      headerComponentParams: {
-        fieldId: field.id,
-        fieldName: field.name || field.id,
-        onRenameColumn: onRenameField,
-        onRemoveColumn: onRemoveField
-      },
-      flex: 1,
-      minWidth: 150,
-      sortable: true,
-      filter: true,
-      resizable: true,
-      tooltipField: field.id
-    }));
+    const dataCols: ColDef<ScrapedRow>[] = draftFields.map((field) => {
+      const hasTransforms = Boolean(field.transforms && field.transforms.length > 0);
+      return {
+        colId: field.id,
+        field: field.id,
+        headerName: field.name || field.id,
+        headerComponent: EditableHeader,
+        headerComponentParams: {
+          fieldId: field.id,
+          fieldName: field.name || field.id,
+          hasTransforms,
+          onRenameColumn: onRenameField,
+          onRemoveColumn: onRemoveField,
+          onOpenTransforms: (id: string) => setTransformFieldId((prev) => (prev === id ? null : id))
+        },
+        flex: 1,
+        minWidth: 150,
+        sortable: true,
+        filter: true,
+        resizable: true,
+        ...(hasTransforms
+          ? {
+              valueGetter: (params) =>
+                applyFieldTransforms(params.data?.[field.id] ?? '', field.transforms, currentPreview?.pageUrl),
+              tooltipValueGetter: (params) =>
+                applyFieldTransforms(params.data?.[field.id] ?? '', field.transforms, currentPreview?.pageUrl)
+            }
+          : { tooltipField: field.id })
+      };
+    });
 
     const addColDef: ColDef<ScrapedRow> = {
       colId: '__add_col__',
@@ -449,9 +344,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     };
 
     return [rowNumCol, ...dataCols, addColDef];
-    // Rebuild columnDefs only on structural changes / explicit resets so typing in EditableHeader keeps focus
+    // Rebuild columnDefs only on structural/transform changes so typing in EditableHeader keeps focus
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fieldIdsKey, columnsRevision, onRenameField, onRemoveField, onAddField]);
+  }, [fieldIdsKey, transformsKey, columnsRevision, currentPreview?.pageUrl, onRenameField, onRemoveField, onAddField]);
 
   const defaultColDef = useMemo<ColDef<ScrapedRow>>(
     () => ({
@@ -502,7 +397,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           <span className="toolbar-count">
             <Trans i18nKey="grid.rowsCount" values={{ count: totalCount }} components={{ strong: <strong /> }} />
           </span>
-          {candidateInfo && <span className="muted small">{candidateInfo}</span>}
+          {inlineMetaText && <span className="muted small">{inlineMetaText}</span>}
           <span className="toolbar-sep" aria-hidden="true" />
           <button
             type="button"
@@ -736,6 +631,15 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
             />
           </div>
         </div>
+      )}
+      {activeTransformField && (
+        <TransformPopover
+          field={activeTransformField}
+          sampleValue={sampleTransformValue}
+          baseUrl={currentPreview?.pageUrl}
+          onUpdateTransforms={onUpdateFieldTransforms}
+          onClose={() => setTransformFieldId(null)}
+        />
       )}
     </section>
   );

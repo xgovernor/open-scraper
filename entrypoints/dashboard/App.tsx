@@ -63,6 +63,10 @@ export const App: React.FC = () => {
           onReopenAndResume={() => void engine.reopenAndResume()}
           siteAccess={engine.siteAccess}
           onGrantSiteAccess={() => void engine.grantActiveSiteAccess()}
+          ungrantedFrames={engine.ungrantedFrames}
+          selectedFrameId={engine.selectedFrameId}
+          onScanEmbeddedFrame={(frame) => void engine.scanEmbeddedFrame(frame)}
+          onResetToMainFrame={() => void engine.resetToMainFrame()}
         />
       </div>
 
@@ -93,6 +97,7 @@ export const App: React.FC = () => {
           onExportSelected={(selected) => engine.exportSelectedRows(selected)}
           onCopySelected={(selected) => void engine.copySelectedRows(selected)}
           onDeleteSelected={(indices) => engine.deleteSelectedRows(indices)}
+          onUpdateFieldTransforms={engine.updateFieldTransforms}
         />
       )}
 
@@ -100,12 +105,20 @@ export const App: React.FC = () => {
         open={advancedOpen}
         onClose={() => setAdvancedOpen(false)}
         settings={engine.settings}
+        enableBuiltInAiFallback={Boolean(engine.extensionSettings.enableBuiltInAiFallback)}
+        builtInAiAvailability={engine.builtInAiAvailability}
+        isBuiltInAiDownloading={engine.isBuiltInAiDownloading}
+        builtInAiProgress={engine.builtInAiProgress}
+        onToggleBuiltInAiFallback={(enabled) => engine.updateExtensionSettings({ enableBuiltInAiFallback: enabled })}
+        onDownloadBuiltInAi={() => void engine.downloadBuiltInAi()}
         currentPreview={engine.currentPreview}
         draftFields={engine.draftFields}
         detailFields={engine.detailFields}
         draftStatus={engine.draftStatus}
         activeSession={engine.activeSession}
         isRunning={engine.isRunning}
+        isDiscoveringUrls={engine.isDiscoveringUrls}
+        queueError={engine.queueError}
         onUpdateSettings={engine.updateSettings}
         onUpdateField={engine.updateField}
         onRemoveField={engine.removeField}
@@ -117,12 +130,23 @@ export const App: React.FC = () => {
         onRemoveDetailField={engine.removeDetailField}
         onAddDetailField={engine.addDetailField}
         onResetDetailFields={engine.resetDetailFields}
+        onSelectQueueSource={engine.selectQueueSource}
+        onDiscoverUrls={(seed, filter) => void engine.discoverUrls(seed, filter)}
+        onImportUrlList={engine.importUrlList}
+        onUpdateQueueFilter={engine.updateQueueFilter}
+        onPickPreAction={(type) => void engine.pickPreAction(type)}
+        onAddWaitAction={engine.addWaitPreAction}
+        onRemovePreAction={engine.removePreAction}
       />
 
       <SettingsDrawer
         open={settingsOpen}
         settings={engine.extensionSettings}
         incognitoAllowed={engine.incognitoAllowed}
+        builtInAiAvailability={engine.builtInAiAvailability}
+        isBuiltInAiDownloading={engine.isBuiltInAiDownloading}
+        builtInAiProgress={engine.builtInAiProgress}
+        onDownloadBuiltInAi={() => void engine.downloadBuiltInAi()}
         storageSummary={engine.storageSummary}
         grantedOrigins={engine.grantedOrigins}
         isRunning={engine.isRunning}

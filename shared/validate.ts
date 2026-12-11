@@ -68,6 +68,7 @@ export function sanitizeExtensionSettings(input: unknown): ExtensionSettings {
     defaultConcurrency: clampInt(raw.defaultConcurrency, 1, 5, d.defaultConcurrency),
     blockHeavyAssets: asBool(raw.blockHeavyAssets, d.blockHeavyAssets),
     enableFastFetch: asBool(raw.enableFastFetch, d.enableFastFetch),
+    enableBuiltInAiFallback: asBool(raw.enableBuiltInAiFallback, d.enableBuiltInAiFallback),
     stopOnBlock: asBool(raw.stopOnBlock, d.stopOnBlock),
     sandboxIncognito: asBool(raw.sandboxIncognito, d.sandboxIncognito),
     detailedLogging: asBool(raw.detailedLogging, d.detailedLogging),

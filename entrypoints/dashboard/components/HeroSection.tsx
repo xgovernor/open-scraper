@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import type { FrameInfo } from '../../../shared/protocol';
 import type { SiteAccessState } from '../../../shared/permissions';
 import type {
   FieldDef,
@@ -36,6 +37,10 @@ interface HeroSectionProps {
   onReopenAndResume: () => void;
   siteAccess: SiteAccessState;
   onGrantSiteAccess: () => void;
+  ungrantedFrames: FrameInfo[];
+  selectedFrameId: number;
+  onScanEmbeddedFrame: (frame: FrameInfo) => void;
+  onResetToMainFrame: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
@@ -65,7 +70,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onStartPicker,
   onReopenAndResume,
   siteAccess,
-  onGrantSiteAccess
+  onGrantSiteAccess,
+  ungrantedFrames,
+  selectedFrameId,
+  onScanEmbeddedFrame,
+  onResetToMainFrame
 }) => {
   const { t } = useTranslation();
   const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
@@ -266,6 +275,29 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     : t('hero.grantSiteAccessGeneric')}
                 </span>
               </button>
+            </div>
+          )}
+          {!recovery && !siteAccess.needsGrant && activeTab && !isRunning && (ungrantedFrames.length > 0 || selectedFrameId > 0) && (
+            <div className="hero-recovery-actions">
+              {ungrantedFrames.map((frame) => (
+                <button
+                  key={frame.frameId}
+                  type="button"
+                  className="btn btn-sm btn-secondary hero-permission-btn"
+                  onClick={() => onScanEmbeddedFrame(frame)}
+                >
+                  {t('hero.scanEmbeddedFrame', { host: frame.hostname || 'iframe' })}
+                </button>
+              ))}
+              {selectedFrameId > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={onResetToMainFrame}
+                >
+                  {t('hero.scanMainPage')}
+                </button>
+              )}
             </div>
           )}
           {(!currentPreview || draftFields.length === 0) && activeTab && !siteAccess.needsGrant && (

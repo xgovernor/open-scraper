@@ -53,6 +53,7 @@
         "singlePage": "Current page",
         "urlRange": "URL range",
         "nextButton": "Next button",
+        "loadMore": "Load more button",
         "infiniteScroll": "Infinite scroll"
       },
       "sessionName": "Session name",
@@ -60,6 +61,36 @@
       "urlTemplatePlaceholder": "https://example.com/page/{1..10}",
       "nextSelector": "Next selector",
       "nextSelectorPlaceholder": "a.next, button[rel=next]",
+      "loadMoreSelector": "Load more selector",
+      "loadMoreSelectorPlaceholder": "button.load-more",
+      "urlQueueLabel": "URL Queue source",
+      "queueSources": {
+        "range": "Range template",
+        "sitemap": "Sitemap / RSS",
+        "list": "URL list"
+      },
+      "sitemapSeed": "Sitemap, RSS, or site URL",
+      "sitemapSeedPlaceholder": "https://example.com/sitemap.xml",
+      "queueFilter": "Filter pattern (optional)",
+      "queueFilterPlaceholder": "/products/ or substring",
+      "discoverUrls": "Discover URLs",
+      "discoveringUrls": "Discovering…",
+      "queueCount": "{{count}} URLs queued",
+      "pasteUrls": "Paste URLs (one per line or CSV)",
+      "pasteUrlsPlaceholder": "https://example.com/item/1\nhttps://example.com/item/2",
+      "importUrlFile": "Import .txt / .csv",
+      "preActionsSummary": "Pre-extract actions & scroll ({{count}})",
+      "virtualScrollLabel": "Virtualized / recycled list capture (MutationObserver step-scroll)",
+      "virtualScrollSuggested": "Suggested: recycled scroll viewport detected",
+      "pickClickAction": "Pick trigger click",
+      "pickDismissAction": "Pick popup dismiss",
+      "addWaitAction": "+ Wait 600ms",
+      "preActionsEmpty": "No pre-extract actions yet. Use Pick trigger click to reveal hidden details or dismiss overlays before extracting.",
+      "actionTypes": {
+        "click": "Click",
+        "dismiss": "Dismiss",
+        "wait": "Wait"
+      },
       "minDelay": "Min delay (ms)",
       "jitter": "Jitter (ms)",
       "timeout": "Timeout (ms)",
@@ -98,10 +129,12 @@
       "detailSampleHint": "Samples the first {{count}} preview links, then returns to the list page.",
       "detailSources": {
         "jsonld": "JSON-LD",
+        "embeddedJson": "App JSON",
         "articleBody": "Body",
         "microdata": "Microdata",
         "labelValue": "Label",
         "meta": "Meta",
+        "aiFallback": "Local AI",
         "dna": "DNA",
         "selector": "CSS"
       },
@@ -119,7 +152,9 @@
     "generateDetailColumns": "Generate detail columns",
     "samplingDetailPages": "Sampling detail pages…",
     "grantSiteAccess": "Grant access to {{host}}",
-    "grantSiteAccessGeneric": "Grant site access"
+    "grantSiteAccessGeneric": "Grant site access",
+    "scanEmbeddedFrame": "Scan embedded frame ({{host}})",
+    "scanMainPage": "Back to main page"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -130,6 +165,13 @@
     "rowsCount": "<strong>{{count}}</strong> rows",
     "tableIndex": "Table {{current}}/{{total}}",
     "autoDetected": "Auto-detected",
+    "sourceKinds": {
+      "shadow": "Shadow DOM",
+      "iframe": "Iframe",
+      "embeddedJson": "App JSON",
+      "embeddedJsonNamed": "{{framework}} state"
+    },
+    "transformedTag": "Transformed",
     "refresh": "↻ Refresh",
     "refreshTitle": "Refresh preview from page",
     "resetColumns": "Reset columns",
@@ -156,7 +198,33 @@
     "copySelected": "Copy",
     "exportSelected": "Export CSV",
     "deleteSelected": "Delete",
-    "clearSelection": "Clear selection"
+    "clearSelection": "Clear selection",
+    "transforms": {
+      "buttonTitle": "Clean & transform column",
+      "buttonAria": "Transform {{name}}",
+      "title": "Transforms — {{name}}",
+      "previewLabel": "Preview:",
+      "addStep": "Add step",
+      "clearAll": "Clear",
+      "patternPlaceholder": "Regex pattern",
+      "groupPlaceholder": "Group (0)",
+      "replacementPlaceholder": "Replacement",
+      "separatorPlaceholder": "Separator",
+      "indexPlaceholder": "Part index",
+      "decimalsPlaceholder": "Decimals (optional)",
+      "prefixPlaceholder": "Prefix",
+      "suffixPlaceholder": "Suffix",
+      "types": {
+        "trim": "Trim whitespace",
+        "regexExtract": "Regex extract",
+        "regexReplace": "Regex replace",
+        "split": "Split & pick",
+        "number": "Parse number",
+        "dateIso": "ISO date",
+        "resolveUrl": "Resolve URL",
+        "affix": "Prefix / Suffix"
+      }
+    }
   },
   "settings": {
     "title": "Extension Settings",
@@ -183,6 +251,15 @@
     "defaultConcurrency": "Default concurrency (1–5)",
     "blockHeavyAssets": "Block images, fonts, and media on scraping tabs (faster loads)",
     "enableFastFetch": "Fast HTML fetch before opening tab (auto-fallback for SPAs)",
+    "enableBuiltInAiFallback": "Chrome Built-in AI (Gemini Nano) detail fallback",
+    "downloadAiModel": "Download Gemini Nano",
+    "downloadingAiModel": "Downloading ({{percent}}%)…",
+    "builtInAiStatus": {
+      "available": "ready",
+      "downloadable": "model download needed in Chrome",
+      "downloading": "downloading",
+      "unavailable": "not supported in this browser"
+    },
     "stopOnBlock": "Stop on CAPTCHA, access block, or login wall",
     "sandboxIncognito": "Scrape in incognito window (isolated session, no cookies)",
     "incognitoAllowed": "Incognito access: Allowed",
@@ -245,6 +322,7 @@
     "promptItem": "OpenScrape: Hover over an item and click to select (Esc to cancel).",
     "promptNext": "OpenScrape: Click the \"Next\" button or link on the page (Esc to cancel).",
     "promptDetail": "OpenScrape: Click any value on this detail page to capture it as a column (Esc to cancel).",
+    "promptAction": "OpenScrape: Click the button, overlay, or toggle to trigger before extracting (Esc to cancel).",
     "cancelled": "Selection cancelled."
   },
   "messages": {
@@ -286,13 +364,15 @@
     "blocked": "Blocked: {{reason}}",
     "finishedSaved": "Finished: {{rows}} saved.",
     "missingNextSelector": "Missing \"Next\" button selector",
+    "missingLoadMoreSelector": "Missing \"Load more\" button selector",
     "scrapingPage": "Scraping page {{page}}...",
+    "loadingMoreBatch": "Loading more items (batch {{batch}})...",
     "finishedAcrossPages": "Finished: {{rows}} across {{pages}}.",
     "reachedMaxPages": "Reached maximum page limit.",
     "scrollingBatch": "Scrolling to load batch {{batch}}...",
     "reachedMaxScrolls": "Reached maximum scroll limit.",
     "noItemsSelected": "No items selected. Click Pick element first.",
-    "urlTemplateRequired": "Enter a URL template for URL range mode.",
+    "urlTemplateRequired": "Enter a URL template or load URLs in URL range mode.",
     "nextSelectorRequired": "Click Locate \"Next\" or enter a selector in Advanced options.",
     "runInProgress": "A run is already in progress.",
     "openHttpTabFirst": "Open an HTTP or HTTPS tab first.",
@@ -347,7 +427,8 @@
     "siteAccessDenied": "Permission was not granted for {{host}}. You can grant access anytime.",
     "siteAccessGranted": "Access granted for {{host}}.",
     "siteAccessRevoked": "Revoked access for {{host}}.",
-    "siteAccessRevokedAll": "Revoked all persistent site permissions."
+    "siteAccessRevokedAll": "Revoked all persistent site permissions.",
+    "preActionAdded": "Added pre-extract action: {{label}}"
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

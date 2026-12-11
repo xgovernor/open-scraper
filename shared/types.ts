@@ -55,7 +55,25 @@ export interface ContainerDna {
   primarySelector: string;
 }
 
-export type FieldSource = 'selector' | 'jsonld' | 'article-body' | 'label-value' | 'microdata' | 'meta';
+export type FieldSource =
+  | 'selector'
+  | 'jsonld'
+  | 'article-body'
+  | 'label-value'
+  | 'microdata'
+  | 'meta'
+  | 'embedded-json'
+  | 'ai-fallback';
+
+export type ColumnTransform =
+  | { type: 'trim' }
+  | { type: 'regex-extract'; pattern: string; group?: number; flags?: string }
+  | { type: 'regex-replace'; pattern: string; replacement: string; flags?: string }
+  | { type: 'split'; separator: string; index: number }
+  | { type: 'number'; decimals?: number }
+  | { type: 'date-iso' }
+  | { type: 'resolve-url' }
+  | { type: 'affix'; prefix?: string; suffix?: string };
 
 export interface FieldDef {
   id: string;
@@ -68,12 +86,16 @@ export interface FieldDef {
   fallbacks?: string[];
   /** Where the value comes from. Defaults to `selector`. */
   source?: FieldSource;
-  /** Dotted path used when `source` is `jsonld`. */
+  /** Dotted path used when `source` is `jsonld` or `embedded-json`. */
   path?: string;
+  /** Optional script selector for `embedded-json` source. */
+  jsonRootSelector?: string;
   /** Normalized visible label text used for label-anchored key-value lookup on detail pages. */
   labelAnchor?: string;
   /** Latest sample preview value captured during detail sampling or picking (UI hint only). */
   sampleValue?: string;
+  /** Non-destructive presentation & export transforms applied at display/export time. */
+  transforms?: ColumnTransform[];
 }
 
 export interface ScrapedRow {
@@ -88,6 +110,11 @@ export interface SelectionPreview {
   rows: ScrapedRow[];
   pageUrl: string;
   pageTitle: string;
+  frameId?: number;
+  frameUrl?: string;
+  sourceKind?: 'dom' | 'shadow' | 'iframe' | 'embedded-json';
+  sourceDetail?: string;
+  suggestedVirtualScroll?: boolean;
 }
 
 export interface SessionDraft {
@@ -101,10 +128,30 @@ export interface SessionDraft {
   fields: FieldDef[];
   dedupeKeyFieldId: string | null;
   previewRows: ScrapedRow[];
+  frameId?: number;
+  frameUrl?: string;
 }
 
-export type CrawlMode = 'url-range' | 'next-button' | 'infinite-scroll';
+export type CrawlMode = 'url-range' | 'next-button' | 'infinite-scroll' | 'load-more';
 export type SessionStatus = 'idle' | 'running' | 'paused' | 'done' | 'error' | 'stopped';
+
+export interface PreExtractAction {
+  type: 'click' | 'dismiss' | 'wait';
+  selector?: string;
+  dna?: ElementDna;
+  waitMs?: number;
+  label?: string;
+}
+
+export type UrlQueueSource = 'range' | 'sitemap' | 'list';
+
+export interface UrlQueueConfig {
+  source: UrlQueueSource;
+  urls: string[];
+  rawUrls?: string[];
+  filterPattern?: string;
+  discoveredFrom?: string;
+}
 
 export interface CrawlConfig {
   delayMs: number;
@@ -128,8 +175,13 @@ export interface SessionConfig {
   name: string;
   startUrl: string;
   urlTemplate?: string;
+  urlQueue?: UrlQueueConfig;
   nextSelector?: string;
   nextDna?: ElementDna;
+  frameId?: number;
+  frameUrl?: string;
+  virtualScroll?: boolean;
+  preExtractActions?: PreExtractAction[];
   itemSelector: string;
   itemDna?: ContainerDna;
   fields: FieldDef[];
@@ -213,6 +265,7 @@ export interface ExtensionSettings {
   defaultConcurrency: number;
   blockHeavyAssets: boolean;
   enableFastFetch: boolean;
+  enableBuiltInAiFallback: boolean;
   stopOnBlock: boolean;
   sandboxIncognito: boolean;
   detailedLogging: boolean;
@@ -237,6 +290,7 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   defaultConcurrency: 1,
   blockHeavyAssets: true,
   enableFastFetch: true,
+  enableBuiltInAiFallback: false,
   stopOnBlock: true,
   sandboxIncognito: false,
   detailedLogging: false,

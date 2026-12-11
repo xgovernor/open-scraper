@@ -19,7 +19,8 @@ export function sessionMatchesPreview(
   if (session.config.itemSelector !== preview.itemSelector) return false;
   return (
     session.config.startUrl === preview.pageUrl ||
-    (Boolean(session.currentUrl) && session.currentUrl === preview.pageUrl)
+    (Boolean(session.currentUrl) && session.currentUrl === preview.pageUrl) ||
+    (Boolean(session.config.frameUrl) && session.config.frameUrl === preview.pageUrl)
   );
 }
 

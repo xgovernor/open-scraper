@@ -235,14 +235,235 @@ function renderBlockFlowPage1(): string {
   );
 }
 
+function renderShadowList(): string {
+  return pageShell(
+    'Shadow DOM Catalog',
+    `<h1>Shadow DOM Catalog</h1>
+     <product-catalog id="shadow-catalog"></product-catalog>
+     <script>
+       const host = document.getElementById('shadow-catalog');
+       const root = host.attachShadow({ mode: 'open' });
+       root.innerHTML = \`
+         <style>
+           .shadow-grid { display: grid; gap: 10px; }
+           .shadow-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+         </style>
+         <div class="shadow-grid">
+           <article class="shadow-card">
+             <a class="product-title" href="/detail/ssr/1">Shadow Keyboard S1</a>
+             <span class="product-category">Input</span>
+             <span class="product-price">$119.00</span>
+           </article>
+           <article class="shadow-card">
+             <a class="product-title" href="/detail/ssr/2">Shadow Mouse M2</a>
+             <span class="product-category">Input</span>
+             <span class="product-price">$59.00</span>
+           </article>
+           <article class="shadow-card">
+             <a class="product-title" href="/detail/ssr/3">Shadow Dock D3</a>
+             <span class="product-category">Hubs</span>
+             <span class="product-price">$189.00</span>
+           </article>
+         </div>
+       \`;
+     </script>`
+  );
+}
+
+function renderIframeHost(): string {
+  return pageShell(
+    'Embedded Frame Host',
+    `<h1>Embedded Frame Host</h1>
+     <p>Main shell page embedding catalog inside an iframe.</p>
+     <iframe id="catalog-frame" src="/list/iframe-frame" style="width:100%;height:560px;border:1px solid #cbd5e1;"></iframe>`
+  );
+}
+
+function renderVirtualizedList(): string {
+  return pageShell(
+    'Virtualized List Catalog',
+    `<h1>Virtualized List Catalog</h1>
+     <div id="virtual-viewport" style="height: 360px; overflow-y: auto; border: 1px solid #cbd5e1; position: relative;">
+       <div id="virtual-spacer" style="height: 1200px; position: relative;">
+         <div id="virtual-window" style="display: grid; gap: 10px; padding: 8px;"></div>
+       </div>
+     </div>
+     <script>
+       const total = 12;
+       const viewport = document.getElementById('virtual-viewport');
+       const win = document.getElementById('virtual-window');
+       function renderSlice() {
+         const scrollTop = viewport.scrollTop;
+         const start = Math.min(total - 4, Math.floor(scrollTop / 105));
+         const cards = [];
+         for (let i = start; i < start + 4; i++) {
+           const num = i + 1;
+           cards.push(\`
+             <article class="virtual-row" data-idx="\${num}" style="height: 75px; border: 1px solid #d5ddd8; padding: 8px;">
+               <a class="product-title" href="/detail/ssr/1">Virtual Row #\${num}</a>
+               <span class="product-category">Window \${Math.floor(i / 4) + 1}</span>
+               <span class="product-price">$\${(10 + num * 5).toFixed(2)}</span>
+             </article>
+           \`);
+         }
+         win.innerHTML = cards.join('');
+       }
+       renderSlice();
+       viewport.addEventListener('scroll', renderSlice);
+     </script>`
+  );
+}
+
+function renderNextStateList(): string {
+  const payload = {
+    props: {
+      pageProps: {
+        products: [
+          { title: 'Next Headless Monitor', category: 'Displays', price: '$499.00', url: '/detail/ssr/4' },
+          { title: 'Next Mechanical Pad', category: 'Peripherals', price: '$89.00', url: '/detail/ssr/1' },
+          { title: 'Next Studio Amp', category: 'Audio', price: '$249.00', url: '/detail/ssr/5' }
+        ]
+      }
+    },
+    buildId: 'fixture-next'
+  };
+  return pageShell(
+    'Hydrated Next.js Store',
+    `<h1>Hydrated Next.js Store</h1>
+     <p id="hydration-note">Store catalog hydrated from state payload.</p>
+     <script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`
+  );
+}
+
+function renderNuxtStateList(): string {
+  // Devalue flattened array representing:
+  // { catalog: [{ title: 'Nuxt Slate Tablet', category: 'Tablets', price: '$329.00' }, { title: 'Nuxt Switch Kit', category: 'Inputs', price: '$49.00' }, { title: 'Nuxt USB Hub', category: 'Accessories', price: '$79.00' }] }
+  const devaluePayload = [
+    { catalog: 1 },
+    [2, 6, 10],
+    { title: 3, category: 4, price: 5 },
+    'Nuxt Slate Tablet',
+    'Tablets',
+    '$329.00',
+    { title: 7, category: 8, price: 9 },
+    'Nuxt Switch Kit',
+    'Inputs',
+    '$49.00',
+    { title: 11, category: 12, price: 13 },
+    'Nuxt USB Hub',
+    'Accessories',
+    '$79.00'
+  ];
+  return pageShell(
+    'Hydrated Nuxt.js Store',
+    `<h1>Hydrated Nuxt.js Store</h1>
+     <ul class="mini-highlights">
+       <li class="mini-highlight"><span class="hl-title">Free Shipping</span><span class="hl-note">Orders over $50</span></li>
+       <li class="mini-highlight"><span class="hl-title">Warranty</span><span class="hl-note">2-year coverage</span></li>
+     </ul>
+     <script id="__NUXT_DATA__" type="application/json">${JSON.stringify(devaluePayload)}</script>`
+  );
+}
+
+function renderCrossOriginIframeHost(port: number): string {
+  return pageShell(
+    'Cross-Origin Embedded Frame Host',
+    `<h1>Cross-Origin Embedded Frame Host</h1>
+     <p>This page embeds a catalog served from a distinct hostname origin.</p>
+     <iframe id="cross-catalog-frame" src="http://localhost:${port}/list/iframe-frame" style="width:100%;height:560px;border:1px solid #cbd5e1;"></iframe>`
+  );
+}
+
+function renderLoadMoreAndActionsList(): string {
+  return pageShell(
+    'Load More & Pre-Action Catalog',
+    `<h1>Load More & Pre-Action Catalog</h1>
+     <div style="margin-bottom: 12px;">
+       <button type="button" class="reveal-btn">Reveal prices</button>
+     </div>
+     <section class="catalog" id="lm-catalog"></section>
+     <div class="pager">
+       <button type="button" class="load-more-btn">Load More</button>
+     </div>
+     <script>
+       const allItems = [
+         { id: 1, title: 'Bundle Item 1', category: 'Kit', price: '$30.00' },
+         { id: 2, title: 'Bundle Item 2', category: 'Kit', price: '$45.00' },
+         { id: 3, title: 'Bundle Item 3', category: 'Kit', price: '$60.00' },
+         { id: 4, title: 'Bundle Item 4', category: 'Pro', price: '$75.00' },
+         { id: 5, title: 'Bundle Item 5', category: 'Pro', price: '$90.00' },
+         { id: 6, title: 'Bundle Item 6', category: 'Pro', price: '$105.00' }
+       ];
+       let count = 3;
+       let revealed = false;
+       const root = document.getElementById('lm-catalog');
+       const loadMoreBtn = document.querySelector('.load-more-btn');
+       function renderCards() {
+         root.innerHTML = allItems.slice(0, count).map((item) => \`
+           <article class="product-card" data-id="\${item.id}">
+             <a class="product-title" href="/detail/ssr/\${item.id}">\${item.title}</a>
+             <span class="product-category">\${item.category}</span>
+             <span class="product-price">\${revealed ? item.price : 'Locked'}</span>
+           </article>
+         \`).join('');
+       }
+       renderCards();
+       document.querySelector('.reveal-btn').addEventListener('click', () => {
+         revealed = true;
+         renderCards();
+       });
+       loadMoreBtn.addEventListener('click', () => {
+         if (count >= allItems.length) return;
+         count = allItems.length;
+         renderCards();
+         loadMoreBtn.disabled = true;
+         loadMoreBtn.setAttribute('aria-disabled', 'true');
+       });
+     </script>`
+  );
+}
+
 export async function startFixtureServer(): Promise<FixtureServer> {
   let captchaResolved = false;
+  let boundPort = 0;
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1');
-    const path = url.pathname;
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    const path = reqUrl.pathname;
     res.setHeader('Cache-Control', 'no-store');
+
+    if (path === '/sitemap.xml') {
+      const hostHeader = req.headers.host || '127.0.0.1';
+      const origin = `http://${hostHeader}`;
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.end(`<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <url><loc>${origin}/list/page/1</loc></url>
+          <url><loc>${origin}/list/page/2</loc></url>
+          <url><loc>${origin}/list/page/3</loc></url>
+        </urlset>`);
+      return;
+    }
+
+    if (path === '/feed.xml') {
+      const hostHeader = req.headers.host || '127.0.0.1';
+      const origin = `http://${hostHeader}`;
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      res.end(`<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0">
+          <channel>
+            <title>Catalog Feed</title>
+            <link>${origin}/list/page/1</link>
+            <description>Catalog updates</description>
+            <item><title>Page 1</title><link>${origin}/list/page/1</link></item>
+            <item><title>Page 2</title><link>${origin}/list/page/2</link></item>
+            <item><title>Page 3</title><link>${origin}/list/page/3</link></item>
+          </channel>
+        </rss>`);
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
     if (path === '/list/ssr') {
       res.end(renderSsrList());
@@ -250,6 +471,38 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     }
     if (path === '/list/spa') {
       res.end(renderSpaList());
+      return;
+    }
+    if (path === '/list/shadow') {
+      res.end(renderShadowList());
+      return;
+    }
+    if (path === '/list/iframe-host') {
+      res.end(renderIframeHost());
+      return;
+    }
+    if (path === '/list/cross-iframe-host') {
+      res.end(renderCrossOriginIframeHost(boundPort));
+      return;
+    }
+    if (path === '/list/iframe-frame') {
+      res.end(renderSsrList());
+      return;
+    }
+    if (path === '/list/virtual') {
+      res.end(renderVirtualizedList());
+      return;
+    }
+    if (path === '/list/next-state') {
+      res.end(renderNextStateList());
+      return;
+    }
+    if (path === '/list/nuxt-state') {
+      res.end(renderNuxtStateList());
+      return;
+    }
+    if (path === '/list/load-more') {
+      res.end(renderLoadMoreAndActionsList());
       return;
     }
     const pageMatch = path.match(/^\/list\/page\/(\d+)$/);
@@ -289,7 +542,8 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     server.listen(0, '127.0.0.1', () => resolve());
   });
   const addr = server.address() as AddressInfo;
-  const port = addr.port;
+  boundPort = addr.port;
+  const port = boundPort;
   const baseUrl = `http://127.0.0.1:${port}`;
 
   return {

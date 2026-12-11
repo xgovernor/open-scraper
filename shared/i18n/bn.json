@@ -57,6 +57,7 @@
         "singlePage": "বর্তমান পৃষ্ঠা",
         "urlRange": "URL পরিসীমা",
         "nextButton": "Next বোতাম",
+        "loadMore": "Load more বোতাম",
         "infiniteScroll": "ইনফিনিট স্ক্রল"
       },
       "sessionName": "সেশনের নাম",
@@ -64,6 +65,36 @@
       "urlTemplatePlaceholder": "https://example.com/page/{1..10}",
       "nextSelector": "Next সিলেক্টর",
       "nextSelectorPlaceholder": "a.next, button[rel=next]",
+      "loadMoreSelector": "Load more সিলেক্টর",
+      "loadMoreSelectorPlaceholder": "button.load-more",
+      "urlQueueLabel": "URL কিউ উৎস",
+      "queueSources": {
+        "range": "পরিসীমা টেমপ্লেট",
+        "sitemap": "Sitemap / RSS",
+        "list": "URL তালিকা"
+      },
+      "sitemapSeed": "Sitemap, RSS বা সাইট URL",
+      "sitemapSeedPlaceholder": "https://example.com/sitemap.xml",
+      "queueFilter": "ফিল্টার প্যাটার্ন (ঐচ্ছিক)",
+      "queueFilterPlaceholder": "/products/ বা টেক্সট",
+      "discoverUrls": "URL খুঁজুন",
+      "discoveringUrls": "খোঁজা হচ্ছে…",
+      "queueCount": "{{count}}টি URL সারিবদ্ধ",
+      "pasteUrls": "URL পেস্ট করুন (প্রতি লাইনে একটি বা CSV)",
+      "pasteUrlsPlaceholder": "https://example.com/item/1\nhttps://example.com/item/2",
+      "importUrlFile": ".txt / .csv আমদানি",
+      "preActionsSummary": "সংগ্রহ-পূর্ব অ্যাকশন ও স্ক্রল ({{count}})",
+      "virtualScrollLabel": "ভার্চুয়ালাইজড / রিসাইকেল্ড তালিকা সংগ্রহ (MutationObserver স্ক্রল)",
+      "virtualScrollSuggested": "পরামর্শ: রিসাইকেল্ড স্ক্রল তালিকা শনাক্ত হয়েছে",
+      "pickClickAction": "ট্রিগার ক্লিক বাছাই",
+      "pickDismissAction": "পপআপ বাতিল বাছাই",
+      "addWaitAction": "+ ৬০০মি.সে. অপেক্ষা",
+      "preActionsEmpty": "এখনও কোনো সংগ্রহ-পূর্ব অ্যাকশন নেই। তথ্য প্রকাশ করতে বা ওভারলে সরাতে ট্রিগার বাছাই করুন।",
+      "actionTypes": {
+        "click": "ক্লিক",
+        "dismiss": "বাতিল",
+        "wait": "অপেক্ষা"
+      },
       "minDelay": "ন্যূনতম বিরতি (মি.সে.)",
       "jitter": "জিটার (মি.সে.)",
       "timeout": "টাইমআউট (মি.সে.)",
@@ -102,10 +133,12 @@
       "detailSampleHint": "প্রথম {{count}}টি প্রিভিউ লিঙ্কের নমুনা নেওয়া হয়, তারপর তালিকা পৃষ্ঠায় ফিরে আসে।",
       "detailSources": {
         "jsonld": "JSON-LD",
+        "embeddedJson": "অ্যাপ JSON",
         "articleBody": "মূল লেখা",
         "microdata": "Microdata",
         "labelValue": "লেবেল",
         "meta": "মেটা",
+        "aiFallback": "লোকাল AI",
         "dna": "DNA",
         "selector": "CSS"
       },
@@ -119,7 +152,9 @@
     "advancedOptionsTitle": "উন্নত রান অপশন",
     "resumeAfterCheck": "চেকের পরে চালু করুন",
     "grantSiteAccess": "{{host}}-এ অ্যাক্সেস দিন",
-    "grantSiteAccessGeneric": "সাইট অ্যাক্সেস দিন"
+    "grantSiteAccessGeneric": "সাইট অ্যাক্সেস দিন",
+    "scanEmbeddedFrame": "এম্বেডেড ফ্রেম স্ক্যান করুন ({{host}})",
+    "scanMainPage": "মূল পৃষ্ঠায় ফিরুন"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -130,6 +165,13 @@
     "rowsCount": "<strong>{{count}}</strong> সারি",
     "tableIndex": "টেবিল {{current}}/{{total}}",
     "autoDetected": "স্বয়ংক্রিয়ভাবে শনাক্ত",
+    "sourceKinds": {
+      "shadow": "Shadow DOM",
+      "iframe": "Iframe",
+      "embeddedJson": "অ্যাপ JSON",
+      "embeddedJsonNamed": "{{framework}} স্টেট"
+    },
+    "transformedTag": "রূপান্তরিত",
     "refresh": "↻ রিফ্রেশ",
     "refreshTitle": "পৃষ্ঠা থেকে প্রিভিউ পুনরায় লোড করুন",
     "resetColumns": "কলাম রিসেট",
@@ -156,7 +198,33 @@
     "copySelected": "কপি",
     "exportSelected": "CSV এক্সপোর্ট",
     "deleteSelected": "মুছুন",
-    "clearSelection": "নির্বাচন বাতিল"
+    "clearSelection": "নির্বাচন বাতিল",
+    "transforms": {
+      "buttonTitle": "কলাম পরিষ্কার ও রূপান্তর করুন",
+      "buttonAria": "{{name}} রূপান্তর করুন",
+      "title": "রূপান্তর — {{name}}",
+      "previewLabel": "প্রিভিউ:",
+      "addStep": "ধাপ যোগ করুন",
+      "clearAll": "মুছুন",
+      "patternPlaceholder": "Regex প্যাটার্ন",
+      "groupPlaceholder": "গ্রুপ (0)",
+      "replacementPlaceholder": "প্রতিস্থাপন",
+      "separatorPlaceholder": "বিভাজক",
+      "indexPlaceholder": "অংশ সূচক",
+      "decimalsPlaceholder": "দশমিক স্থান (ঐচ্ছিক)",
+      "prefixPlaceholder": "শুরুতে যুক্ত করুন",
+      "suffixPlaceholder": "শেষে যুক্ত করুন",
+      "types": {
+        "trim": "অতিরিক্ত ফাঁকা ছাঁটাই",
+        "regexExtract": "Regex দিয়ে সংগ্রহ",
+        "regexReplace": "Regex প্রতিস্থাপন",
+        "split": "ভাগ করে নির্বাচন",
+        "number": "সংখ্যায় রূপান্তর",
+        "dateIso": "ISO তারিখ",
+        "resolveUrl": "পূর্ণ URL তৈরি",
+        "affix": "উপসর্গ / প্রত্যয়"
+      }
+    }
   },
   "settings": {
     "title": "এক্সটেনশন সেটিংস",
@@ -183,6 +251,15 @@
     "defaultConcurrency": "ডিফল্ট সমান্তরাল কর্মী (১–৫)",
     "blockHeavyAssets": "স্ক্র্যাপিং ট্যাবে ছবি, ফন্ট ও মিডিয়া ব্লক করুন (দ্রুত লোড)",
     "enableFastFetch": "ট্যাব খোলার আগে দ্রুত HTML ফেচ (SPA-তে স্বয়ংক্রিয় ট্যাব ফলব্যাক)",
+    "enableBuiltInAiFallback": "Chrome বিল্ট-ইন AI (Gemini Nano) বিস্তারিত ফলব্যাক",
+    "downloadAiModel": "Gemini Nano ডাউনলোড করুন",
+    "downloadingAiModel": "ডাউনলোড হচ্ছে ({{percent}}%)…",
+    "builtInAiStatus": {
+      "available": "প্রস্তুত",
+      "downloadable": "Chrome-এ মডেল ডাউনলোড প্রয়োজন",
+      "downloading": "ডাউনলোড হচ্ছে",
+      "unavailable": "এই ব্রাউজারে সমর্থিত নয়"
+    },
     "stopOnBlock": "CAPTCHA, অ্যাক্সেস ব্লক বা লগইন ওয়াল পেলে থামুন",
     "sandboxIncognito": "ইনকগনিটো উইন্ডোতে স্ক্র্যাপ করুন (কুকিবিহীন আলাদা সেশন)",
     "incognitoAllowed": "ইনকগনিটো অনুমতি: অনুমোদিত",
@@ -245,6 +322,7 @@
     "promptItem": "OpenScrape: একটি আইটেমের ওপর হোভার করে ক্লিক করুন (বাতিল করতে Esc)।",
     "promptNext": "OpenScrape: পৃষ্ঠার \"Next\" বোতাম বা লিংকে ক্লিক করুন (বাতিল করতে Esc)।",
     "promptDetail": "OpenScrape: কলাম হিসেবে যোগ করতে এই বিস্তারিত পৃষ্ঠার যেকোনো মানে ক্লিক করুন (বাতিল করতে Esc)।",
+    "promptAction": "OpenScrape: সংগ্রহের আগে ক্লিক বা বন্ধ করার বোতামে ক্লিক করুন (বাতিল করতে Esc)।",
     "cancelled": "নির্বাচন বাতিল করা হয়েছে।"
   },
   "messages": {
@@ -286,13 +364,15 @@
     "blocked": "ব্লক হয়েছে: {{reason}}",
     "finishedSaved": "সম্পন্ন: {{rows}} সংরক্ষিত হয়েছে।",
     "missingNextSelector": "\"Next\" বোতাম সিলেক্টর অনুপস্থিত",
+    "missingLoadMoreSelector": "\"Load more\" বোতাম সিলেক্টর অনুপস্থিত",
     "scrapingPage": "পৃষ্ঠা {{page}} স্ক্র্যাপ করা হচ্ছে...",
+    "loadingMoreBatch": "আরও আইটেম লোড হচ্ছে (ব্যাচ {{batch}})...",
     "finishedAcrossPages": "সম্পন্ন: {{pages}} থেকে {{rows}}।",
     "reachedMaxPages": "সর্বোচ্চ পৃষ্ঠা সীমায় পৌঁছেছে।",
     "scrollingBatch": "ব্যাচ {{batch}} লোড করতে স্ক্রল করা হচ্ছে...",
     "reachedMaxScrolls": "সর্বোচ্চ স্ক্রল সীমায় পৌঁছেছে।",
     "noItemsSelected": "কোনো আইটেম নির্বাচিত হয়নি। প্রথমে উপাদান বাছাই ক্লিক করুন।",
-    "urlTemplateRequired": "URL পরিসীমা মোডের জন্য একটি URL টেমপ্লেট লিখুন।",
+    "urlTemplateRequired": "URL পরিসীমা মোডের জন্য একটি URL টেমপ্লেট বা তালিকা দিন।",
     "nextSelectorRequired": "\"Next\" চিহ্নিত করুন ক্লিক করুন অথবা উন্নত বিকল্পে সিলেক্টর দিন।",
     "runInProgress": "ইতিমধ্যেই একটি রান চলছে।",
     "openHttpTabFirst": "প্রথমে একটি HTTP বা HTTPS ট্যাব খুলুন।",
@@ -347,7 +427,8 @@
     "siteAccessDenied": "{{host}}-এর জন্য অনুমতি দেওয়া হয়নি। আপনি যেকোনো সময় অ্যাক্সেস দিতে পারেন।",
     "siteAccessGranted": "{{host}}-এর জন্য অ্যাক্সেস অনুমোদিত হয়েছে।",
     "siteAccessRevoked": "{{host}}-এর অ্যাক্সেস প্রত্যাহার করা হয়েছে।",
-    "siteAccessRevokedAll": "সব স্থায়ী সাইট অনুমতি প্রত্যাহার করা হয়েছে।"
+    "siteAccessRevokedAll": "সব স্থায়ী সাইট অনুমতি প্রত্যাহার করা হয়েছে।",
+    "preActionAdded": "সংগ্রহ-পূর্ব অ্যাকশন যোগ হয়েছে: {{label}}"
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",

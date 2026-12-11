@@ -4,9 +4,11 @@ import type {
   CrawlMode,
   ExtensionSettings,
   FieldDef,
+  PreExtractAction,
   ScrapedRow,
   SessionConfig,
-  SessionState
+  SessionState,
+  UrlQueueConfig
 } from '../../../shared/types';
 import type { ExportFormatOptions } from '../../../storage/export';
 
@@ -18,7 +20,10 @@ export interface AdvancedSettings {
   scrapeMode: ScrapeMode;
   sessionName: string;
   urlTemplate: string;
+  urlQueue?: UrlQueueConfig;
   nextSelector: string;
+  virtualScroll?: boolean;
+  preExtractActions?: PreExtractAction[];
   delayMs: number;
   jitterMs: number;
   timeoutMs: number;
@@ -36,6 +41,8 @@ export const DEFAULT_SETTINGS: AdvancedSettings = {
   sessionName: 'openscrape-run',
   urlTemplate: '',
   nextSelector: '',
+  virtualScroll: false,
+  preExtractActions: [],
   delayMs: 1000,
   jitterMs: 400,
   timeoutMs: 15000,
@@ -237,7 +244,7 @@ export function buildExportSignature(
 ): string {
   return JSON.stringify({
     sessionId,
-    fields: fields.map((f) => [f.id, f.name]),
+    fields: fields.map((f) => [f.id, f.name, f.transforms ?? null]),
     delimiter: opts.delimiter ?? ',',
     includeBom: Boolean(opts.includeBom),
     includeSourceUrl: opts.includeSourceUrl ?? true,

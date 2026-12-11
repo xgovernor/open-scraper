@@ -1,3 +1,4 @@
+import { applyFieldTransforms } from '../core/transforms';
 import type { FieldDef, StoredRow } from '../shared/types';
 import type { ExportFormatOptions } from './export';
 
@@ -348,7 +349,7 @@ export function createXlsxSheetBuilder(
       for (const row of rows) {
         dataRowCount++;
         const values = fields.map((field) => {
-          const val = row.data[field.id];
+          const val = applyFieldTransforms(row.data[field.id], field.transforms, row.sourceUrl);
           return val === undefined || val === '' ? emptyValue : val;
         });
         const full = includeSourceUrl ? [row.sourceUrl, ...values] : values;

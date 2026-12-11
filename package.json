@@ -37,9 +37,15 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
+    "@medv/finder": "^4.0.2",
+    "@mozilla/readability": "^0.6.0",
     "ag-grid-community": "^36.3.0",
     "ag-grid-react": "^36.3.0",
+    "devalue": "^6.0.4",
+    "fast-xml-parser": "^5.12.1",
+    "feedsmith": "^3.1.0",
     "i18next": "^27.2.11",
+    "kagekiri": "^2.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3"

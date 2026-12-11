@@ -64,6 +64,16 @@ describe('session-state helpers', () => {
     expect(sessionMatchesPreview(session, makePreview({ pageUrl: 'https://example.com/list?page=3' }))).toBe(true);
     expect(sessionMatchesPreview(session, makePreview({ pageUrl: 'https://other.com/list' }))).toBe(false);
     expect(sessionMatchesPreview(session, makePreview({ itemSelector: '.other' }))).toBe(false);
+
+    const iframeSession = makeSession({
+      config: {
+        ...makeSession().config,
+        startUrl: 'https://host.example.com/embed',
+        frameId: 42,
+        frameUrl: 'https://widget.example.net/list'
+      }
+    });
+    expect(sessionMatchesPreview(iframeSession, makePreview({ pageUrl: 'https://widget.example.net/list' }))).toBe(true);
   });
 
   it('identifies tab-closed and blocked sessions as recovery-paused', () => {

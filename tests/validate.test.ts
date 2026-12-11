@@ -49,6 +49,10 @@ describe('sanitizeExtensionSettings', () => {
     expect(res.defaultConcurrency).toBe(1);
     expect(res.blockHeavyAssets).toBe(true);
     expect(res.enableFastFetch).toBe(true);
+    expect(res.enableBuiltInAiFallback).toBe(false);
+
+    const enabled = sanitizeExtensionSettings({ enableBuiltInAiFallback: true });
+    expect(enabled.enableBuiltInAiFallback).toBe(true);
   });
 });
 

@@ -1,8 +1,11 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FieldDef, FieldKind, SelectionPreview, SessionState } from '../../../shared/types';
+import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
+import type { FieldDef, FieldKind, SelectionPreview, SessionState, UrlQueueSource } from '../../../shared/types';
 import type { AdvancedSettings, UiCrawlMode } from '../hooks/useScraperEngine';
 import { BottomDrawer } from './BottomDrawer';
+import { PreActionsPanel } from './PreActionsPanel';
+import { UrlQueuePanel } from './UrlQueuePanel';
 
 
 function toNonNegativeInt(raw: string, fallback = 0): number {
@@ -16,12 +19,20 @@ interface AdvancedRunDrawerProps {
   open: boolean;
   onClose: () => void;
   settings: AdvancedSettings;
+  enableBuiltInAiFallback: boolean;
+  builtInAiAvailability: BuiltInAiAvailability;
+  isBuiltInAiDownloading: boolean;
+  builtInAiProgress: number | null;
+  onToggleBuiltInAiFallback: (enabled: boolean) => void;
+  onDownloadBuiltInAi: () => void;
   currentPreview: SelectionPreview | null;
   draftFields: FieldDef[];
   detailFields: FieldDef[];
   draftStatus: string;
   activeSession: SessionState | null;
   isRunning: boolean;
+  isDiscoveringUrls: boolean;
+  queueError: string | null;
   onUpdateSettings: (patch: Partial<AdvancedSettings>) => void;
   onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
   onRemoveField: (fieldId: string) => void;
@@ -33,16 +44,34 @@ interface AdvancedRunDrawerProps {
   onRemoveDetailField: (fieldId: string) => void;
   onAddDetailField: () => void;
   onResetDetailFields: () => void;
+  onSelectQueueSource: (source: UrlQueueSource) => void;
+  onDiscoverUrls: (seedUrl: string, filterPattern?: string) => void;
+  onImportUrlList: (rawText: string, filterPattern?: string) => void;
+  onUpdateQueueFilter: (filterPattern: string) => void;
+  onPickPreAction: (type: 'click' | 'dismiss') => void;
+  onAddWaitAction: (waitMs: number) => void;
+  onRemovePreAction: (index: number) => void;
 }
 
-type DetailSourceKey = 'jsonld' | 'articleBody' | 'microdata' | 'labelValue' | 'meta' | 'dna' | 'selector';
+type DetailSourceKey =
+  | 'jsonld'
+  | 'embeddedJson'
+  | 'articleBody'
+  | 'microdata'
+  | 'labelValue'
+  | 'meta'
+  | 'aiFallback'
+  | 'dna'
+  | 'selector';
 
 function detailSourceKey(field: FieldDef): DetailSourceKey {
   if (field.source === 'jsonld' || field.selector.startsWith('jsonld:')) return 'jsonld';
+  if (field.source === 'embedded-json' || field.selector.startsWith('embedded:')) return 'embeddedJson';
   if (field.source === 'article-body' || field.selector === '@article-body') return 'articleBody';
   if (field.source === 'microdata') return 'microdata';
   if (field.source === 'label-value' || field.labelAnchor) return 'labelValue';
   if (field.source === 'meta' || field.selector.startsWith('meta[') || field.selector.startsWith('link[')) return 'meta';
+  if (field.source === 'ai-fallback') return 'aiFallback';
   if (field.dna) return 'dna';
   return 'selector';
 }
@@ -51,12 +80,20 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
   open,
   onClose,
   settings,
+  enableBuiltInAiFallback,
+  builtInAiAvailability,
+  isBuiltInAiDownloading,
+  builtInAiProgress,
+  onToggleBuiltInAiFallback,
+  onDownloadBuiltInAi,
   currentPreview,
   draftFields,
   detailFields,
   draftStatus,
   activeSession,
   isRunning,
+  isDiscoveringUrls,
+  queueError,
   onUpdateSettings,
   onUpdateField,
   onRemoveField,
@@ -67,7 +104,14 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
   onUpdateDetailField,
   onRemoveDetailField,
   onAddDetailField,
-  onResetDetailFields
+  onResetDetailFields,
+  onSelectQueueSource,
+  onDiscoverUrls,
+  onImportUrlList,
+  onUpdateQueueFilter,
+  onPickPreAction,
+  onAddWaitAction,
+  onRemovePreAction
 }) => {
   const { t } = useTranslation();
 
@@ -91,6 +135,7 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
               <option value="single-page">{t('hero.advanced.modes.singlePage')}</option>
               <option value="url-range">{t('hero.advanced.modes.urlRange')}</option>
               <option value="next-button">{t('hero.advanced.modes.nextButton')}</option>
+              <option value="load-more">{t('hero.advanced.modes.loadMore')}</option>
               <option value="infinite-scroll">{t('hero.advanced.modes.infiniteScroll')}</option>
             </select>
           </label>
@@ -104,24 +149,24 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
             />
           </label>
 
-          {settings.mode === 'url-range' && (
-            <label>
-              {t('hero.advanced.urlTemplate')}
-              <input
-                className="input"
-                placeholder={t('hero.advanced.urlTemplatePlaceholder')}
-                value={settings.urlTemplate}
-                onChange={(e) => onUpdateSettings({ urlTemplate: e.target.value })}
-              />
-            </label>
-          )}
-
           {settings.mode === 'next-button' && (
             <label>
               {t('hero.advanced.nextSelector')}
               <input
                 className="input input-mono"
                 placeholder={t('hero.advanced.nextSelectorPlaceholder')}
+                value={settings.nextSelector}
+                onChange={(e) => onUpdateSettings({ nextSelector: e.target.value })}
+              />
+            </label>
+          )}
+
+          {settings.mode === 'load-more' && (
+            <label>
+              {t('hero.advanced.loadMoreSelector')}
+              <input
+                className="input input-mono"
+                placeholder={t('hero.advanced.loadMoreSelectorPlaceholder')}
                 value={settings.nextSelector}
                 onChange={(e) => onUpdateSettings({ nextSelector: e.target.value })}
               />
@@ -255,6 +300,34 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
           )}
         </div>
 
+        {settings.mode === 'url-range' && (
+          <UrlQueuePanel
+            urlTemplate={settings.urlTemplate}
+            urlQueue={settings.urlQueue}
+            defaultSeedUrl={currentPreview?.pageUrl ?? ''}
+            isRunning={isRunning}
+            isDiscoveringUrls={isDiscoveringUrls}
+            queueError={queueError}
+            onUpdateTemplate={(val) => onUpdateSettings({ urlTemplate: val })}
+            onSelectSource={onSelectQueueSource}
+            onDiscoverUrls={onDiscoverUrls}
+            onImportUrlList={onImportUrlList}
+            onUpdateFilter={onUpdateQueueFilter}
+          />
+        )}
+
+        <PreActionsPanel
+          mode={settings.mode}
+          virtualScroll={Boolean(settings.virtualScroll)}
+          suggestedVirtualScroll={Boolean(currentPreview?.suggestedVirtualScroll)}
+          actions={settings.preExtractActions ?? []}
+          isRunning={isRunning}
+          onToggleVirtualScroll={(enabled) => onUpdateSettings({ virtualScroll: enabled })}
+          onPickAction={onPickPreAction}
+          onAddWait={onAddWaitAction}
+          onRemoveAction={onRemovePreAction}
+        />
+
         {settings.scrapeMode === 'details' && (
           <details className="details" open>
             <summary>{t('hero.advanced.detailColumnsSummary', { count: detailFields.length })}</summary>
@@ -265,6 +338,35 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onAddDetailField} disabled={isRunning}>{t('hero.advanced.addDetailColumn')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDetailFields} disabled={isRunning}>{t('hero.advanced.clearDetailColumns')}</button>
                 <span className="muted" style={{fontSize:12}}>{t('hero.advanced.detailSampleHint', { count: settings.detailSampleCount })}</span>
+              </div>
+              <div className="row-actions">
+                <label className="setting-check">
+                  <input
+                    type="checkbox"
+                    checked={enableBuiltInAiFallback}
+                    disabled={isRunning}
+                    onChange={(e) => onToggleBuiltInAiFallback(e.target.checked)}
+                  />
+                  <span>
+                    {t('settings.enableBuiltInAiFallback')}
+                    {' · '}
+                    <span className="muted small">
+                      {t(`settings.builtInAiStatus.${builtInAiAvailability}`)}
+                    </span>
+                  </span>
+                </label>
+                {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={isRunning || isBuiltInAiDownloading}
+                    onClick={onDownloadBuiltInAi}
+                  >
+                    {isBuiltInAiDownloading
+                      ? t('settings.downloadingAiModel', { percent: builtInAiProgress ?? 0 })
+                      : t('settings.downloadAiModel')}
+                  </button>
+                )}
               </div>
               <div className="fields-table-wrap">
                 <table className="fields-table">

@@ -6,6 +6,8 @@ import {
 } from './blocked';
 import { extractDetailRecord, suggestDetailFields } from './detail';
 import { extractRows } from './extract';
+import { extractHydrationBlobs } from './hydration';
+import { compactPageTextForAi } from './readability-helper';
 import type { BlockReasonCode, ContainerDna, FieldDef, ScrapedRow } from '../shared/types';
 
 export interface HtmlFetchResult {
@@ -26,6 +28,7 @@ export interface FastDetailEvalResult {
   url: string;
   title: string;
   row: ScrapedRow;
+  compactText?: string;
   blocked?: BlockReasonCode;
   populatedCount: number;
   reason?: 'blocked' | 'spa-shell' | 'insufficient-fields';
@@ -112,7 +115,8 @@ export function isLikelySpaShell(doc: Document): boolean {
 export function evaluateFastDetailHtml(
   html: string,
   url: string,
-  fields: FieldDef[]
+  fields: FieldDef[],
+  includeCompactText = false
 ): FastDetailEvalResult {
   const doc = parseHtmlDocument(html, url);
   const title = (doc.title || url).trim() || url;
@@ -170,11 +174,15 @@ export function evaluateFastDetailHtml(
     };
   }
 
+  const hasMissingFields = nonEmptyFields.length < fields.length;
+  const compactText = includeCompactText && hasMissingFields ? compactPageTextForAi(doc, 6000) : undefined;
+
   return {
     usable: true,
     url,
     title,
     row,
+    ...(compactText ? { compactText } : {}),
     populatedCount: nonEmptyFields.length
   };
 }
@@ -190,7 +198,7 @@ export function evaluateFastSuggestHtml(
   const doc = parseHtmlDocument(html, url);
   const title = (doc.title || url).trim() || url;
 
-  if (isLikelySpaShell(doc)) {
+  if (isLikelySpaShell(doc) && extractHydrationBlobs(doc).length === 0) {
     const blocked = detectDetailBlockedReason(doc, false);
     return {
       usable: false,

@@ -98,6 +98,43 @@ describe('evaluateFastDetailHtml', () => {
     expect(res.reason).toBe('blocked');
     expect(res.blocked).toBeTruthy();
   });
+
+  it('populates compactText only when includeCompactText is true and some detail fields are missing', () => {
+    const partialHtml = `<!doctype html>
+      <html>
+        <head><title>Widget Lite</title></head>
+        <body>
+          <main>
+            <h1>Widget Lite</h1>
+            <span class="price">$99.00</span>
+            <p>${'Precision machined travel widget manufactured by PrecisionCo. '.repeat(5)}</p>
+          </main>
+        </body>
+      </html>`;
+    const withoutAiText = evaluateFastDetailHtml(partialHtml, 'https://shop.example.com/p/4', SAMPLE_DETAIL_FIELDS, false);
+    expect(withoutAiText.usable).toBe(true);
+    expect(withoutAiText.compactText).toBeUndefined();
+
+    const withAiText = evaluateFastDetailHtml(partialHtml, 'https://shop.example.com/p/4', SAMPLE_DETAIL_FIELDS, true);
+    expect(withAiText.usable).toBe(true);
+    expect(withAiText.compactText).toContain('Widget Lite');
+
+    const fullHtml = `<!doctype html>
+      <html>
+        <head><title>Widget Full</title></head>
+        <body>
+          <main>
+            <h1>Widget Full</h1>
+            <span class="price">$199.00</span>
+            <span class="sku">WF-01</span>
+            <p>${'Full detail product description copy. '.repeat(5)}</p>
+          </main>
+        </body>
+      </html>`;
+    const completeEval = evaluateFastDetailHtml(fullHtml, 'https://shop.example.com/p/5', SAMPLE_DETAIL_FIELDS, true);
+    expect(completeEval.usable).toBe(true);
+    expect(completeEval.compactText).toBeUndefined();
+  });
 });
 
 describe('evaluateFastSuggestHtml & evaluateFastListHtml', () => {

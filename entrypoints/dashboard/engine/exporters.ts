@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { applyFieldTransforms } from '../../../core/transforms';
 import type { DashboardExtractPageResponse } from '../../../shared/protocol';
 import type {
   ContainerDna,
@@ -346,7 +347,7 @@ export async function copyDataToClipboard(ctx: ExportContext): Promise<void> {
     const lines = batch.map((r) =>
       source.fields
         .map((f) => {
-          const v = r.data[f.id];
+          const v = applyFieldTransforms(r.data[f.id], f.transforms, r.sourceUrl);
           return cleanCell(v === undefined || v === '' ? emptyValue : v);
         })
         .join('\t')
@@ -399,7 +400,8 @@ export async function copySelectedRowsToClipboard(
   selectedRows: ScrapedRow[],
   fields: FieldDef[],
   extensionSettings: ExtensionSettings,
-  setRunMessage: MessageSetter
+  setRunMessage: MessageSetter,
+  sourceUrl?: string
 ): Promise<void> {
   if (selectedRows.length === 0 || fields.length === 0) return;
   const { emptyValue = '' } = getExportFormatOptions(extensionSettings);
@@ -408,7 +410,7 @@ export async function copySelectedRowsToClipboard(
   const lines = selectedRows.map((row) =>
     fields
       .map((f) => {
-        const v = row[f.id];
+        const v = applyFieldTransforms(row[f.id], f.transforms, sourceUrl);
         return cleanCell(v === undefined || v === '' ? emptyValue : v);
       })
       .join('\t')
