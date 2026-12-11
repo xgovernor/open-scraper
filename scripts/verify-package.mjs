@@ -114,7 +114,7 @@ const addonsLinterBin = resolve(
 
 if (existsSync(firefoxZipPath)) {
   if (!existsSync(addonsLinterBin)) {
-    errors.push('addons-linter binary not found in node_modules/.bin (run npm install)');
+    errors.push('addons-linter binary not found in node_modules/.bin (run bun install)');
   } else {
     let rawJson = '';
     try {

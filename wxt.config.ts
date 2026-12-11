@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import tailwindcss from '@tailwindcss/vite';
 
 const EXTENSION_ICONS = {
   16: 'icon/16.png',
@@ -48,6 +49,7 @@ export default defineConfig({
       : {})
   }),
   vite: ({ mode }) => ({
+    plugins: [tailwindcss()],
     build: {
       sourcemap: mode === 'development' ? 'inline' : false,
       target: 'es2022',

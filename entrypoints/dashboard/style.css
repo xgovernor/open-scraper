@@ -1,3 +1,18 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+}
+
 :root {
   --bg: #f6f8f6;
   --card: #ffffff;
@@ -54,17 +69,26 @@
   color-scheme: dark;
 }
 
-* { box-sizing: border-box; }
-html, body, #root {
-  margin: 0;
-  width: 100%;
-  height: 100%;
+@layer base {
+  * { box-sizing: border-box; }
+  html, body, #root {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
 }
 
-body {
-  overflow-x: hidden;
+@property --ring-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
 }
 
+@layer components {
 .app-shell {
   width: 100%;
   min-height: 100vh;
@@ -254,12 +278,6 @@ body {
   align-items: center;
   justify-content: center;
   gap: 10px;
-}
-
-@property --ring-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
 }
 
 @keyframes play-ring-spin {
@@ -2514,4 +2532,5 @@ body {
   .log-entry-event {
     display: none;
   }
+}
 }
