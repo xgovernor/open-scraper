@@ -10,7 +10,9 @@ export const App: React.FC = () => {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const engine = useScraperEngine();
-  const hasPreviewData = Boolean(engine.currentPreview && engine.draftFields.length > 0);
+  const hasSheetData = Boolean(
+    (engine.currentPreview && engine.draftFields.length > 0) || engine.viewingSavedSession
+  );
 
   return (
     <div id="app" className="app-shell">
@@ -23,7 +25,18 @@ export const App: React.FC = () => {
           settingsOpen={settingsOpen}
           savedSessions={engine.savedSessions}
           activeRunningSessionId={engine.isRunning ? engine.activeSession?.id ?? null : null}
+          viewingSavedSessionId={engine.viewingSavedSessionId}
+          recipes={engine.recipes}
+          matchingRecipeIds={engine.matchingRecipes.map((m) => m.recipe.id)}
+          canSaveRecipe={Boolean(engine.currentPreview && engine.listDraftFields.length > 0 && !engine.viewingSavedSession)}
+          onRefreshRecipes={engine.refreshRecipes}
+          onSaveRecipe={engine.saveCurrentAsRecipe}
+          onApplyRecipe={engine.applyRecipe}
+          onDeleteRecipe={engine.deleteRecipe}
+          onExportRecipes={engine.exportRecipesJson}
+          onImportRecipes={engine.importRecipesJson}
           onRefreshSavedSessions={engine.refreshSavedSessions}
+          onOpenSavedSession={engine.openSavedSession}
           onDownloadSavedSession={engine.downloadSavedSession}
           onDeleteSavedSession={engine.deleteSavedSession}
           onToggleSettings={() => {
@@ -70,7 +83,7 @@ export const App: React.FC = () => {
         />
       </div>
 
-      {hasPreviewData && (
+      {hasSheetData && (
         <DataGridSheet
           themeMode={engine.extensionSettings.theme ?? 'light'}
           hasActiveTab={Boolean(engine.activeTab)}
@@ -83,6 +96,15 @@ export const App: React.FC = () => {
           isRunning={engine.isRunning}
           detectedCount={engine.detectedCandidates.length}
           candidateIndex={engine.candidateIndex}
+          rowCleaning={engine.rowCleaning}
+          viewingSavedSession={engine.viewingSavedSession}
+          suggestedRecipe={engine.suggestedRecipe}
+          onChangeRowCleaning={engine.updateRowCleaning}
+          onResetRowCleaning={engine.resetRowCleaning}
+          onCloseSavedSessionView={() => void engine.closeSavedSessionView()}
+          onResumeSavedSession={(sess) => void engine.resumeSavedSession(sess)}
+          onApplySuggestedRecipe={(recipe) => void engine.applyRecipe(recipe)}
+          onDismissSuggestedRecipe={engine.dismissSuggestedRecipe}
           onRefreshPreview={() => void engine.refreshPreview()}
           onStartPicker={() => void engine.startPicker()}
           onPickNext={() => void engine.pickNextButton()}
@@ -90,14 +112,15 @@ export const App: React.FC = () => {
           onResetColumns={engine.resetColumns}
           onRenameField={engine.renameField}
           onRemoveField={engine.removeField}
-          onExportCsv={() => void engine.exportCsv()}
-          onExportXlsx={() => void engine.exportXlsx()}
-          onExportJsonl={() => void engine.exportJsonl()}
-          onCopyAll={() => void engine.copyAll()}
+          onExportCsv={(opts) => void engine.exportCsv(opts)}
+          onExportXlsx={(opts) => void engine.exportXlsx(opts)}
+          onExportJsonl={(opts) => void engine.exportJsonl(opts)}
+          onCopyAll={(opts) => void engine.copyAll(opts)}
           onExportSelected={(selected) => engine.exportSelectedRows(selected)}
           onCopySelected={(selected) => void engine.copySelectedRows(selected)}
           onDeleteSelected={(indices) => engine.deleteSelectedRows(indices)}
           onUpdateFieldTransforms={engine.updateFieldTransforms}
+          onSplitFieldIntoColumns={engine.splitFieldIntoColumns}
         />
       )}
 

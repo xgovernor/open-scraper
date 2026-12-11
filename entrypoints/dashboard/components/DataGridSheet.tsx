@@ -8,10 +8,25 @@ import {
   type GridOptions,
   type GridReadyEvent
 } from 'ag-grid-community';
-import { applyFieldTransforms } from '../../../core/transforms';
-import type { ColumnTransform, FieldDef, ScrapedRow, SelectionPreview } from '../../../shared/types';
+import { cleanRowsPreview, isRowCleaningActive } from '../../../core/row-cleaning';
+import {
+  ensureTransformParsersLoaded,
+  subscribeTransformParsersLoaded
+} from '../../../core/transform-parsers';
+import { getVisibleFields, resolveFieldValue } from '../../../core/transforms';
+import type {
+  ColumnTransform,
+  FieldDef,
+  RowCleaningConfig,
+  ScrapedRow,
+  SelectionPreview,
+  SessionState,
+  SiteRecipe
+} from '../../../shared/types';
+import type { ExportRunOptions } from '../engine/exporters';
 import { AG_GRID_LOCALE_BN } from '../i18n';
 import { EditableHeader } from './EditableHeader';
+import { GridCleaningBar } from './GridCleaningBar';
 import { AddColumnHeader, SerialSelectCell, SerialSelectHeader } from './GridSerialCells';
 import { TransformPopover } from './TransformPopover';
 
@@ -68,6 +83,15 @@ interface DataGridSheetProps {
   isRunning: boolean;
   detectedCount: number;
   candidateIndex: number;
+  rowCleaning: RowCleaningConfig;
+  viewingSavedSession: SessionState | null;
+  suggestedRecipe: SiteRecipe | null;
+  onChangeRowCleaning: (patch: Partial<RowCleaningConfig>) => void;
+  onResetRowCleaning: () => void;
+  onCloseSavedSessionView: () => void;
+  onResumeSavedSession: (session: SessionState) => void;
+  onApplySuggestedRecipe: (recipe: SiteRecipe) => void;
+  onDismissSuggestedRecipe: () => void;
   onRefreshPreview: () => void;
   onStartPicker: () => void;
   onPickNext: () => void;
@@ -75,14 +99,20 @@ interface DataGridSheetProps {
   onResetColumns: () => void;
   onRenameField: (fieldId: string, name: string) => void;
   onRemoveField: (fieldId: string) => void;
-  onExportCsv: () => void;
-  onExportXlsx: () => void;
-  onExportJsonl: () => void;
-  onCopyAll: () => void;
+  onExportCsv: (opts?: ExportRunOptions) => void;
+  onExportXlsx: (opts?: ExportRunOptions) => void;
+  onExportJsonl: (opts?: ExportRunOptions) => void;
+  onCopyAll: (opts?: ExportRunOptions) => void;
   onExportSelected: (selectedRows: ScrapedRow[]) => void;
   onCopySelected: (selectedRows: ScrapedRow[]) => void;
   onDeleteSelected: (selectedIndices: number[]) => Promise<void>;
   onUpdateFieldTransforms: (fieldId: string, transforms: ColumnTransform[]) => void;
+  onSplitFieldIntoColumns: (
+    sourceFieldId: string,
+    separator: string,
+    columnNames: string[],
+    hideOriginal: boolean
+  ) => void;
 }
 
 export const DataGridSheet: React.FC<DataGridSheetProps> = ({
@@ -97,6 +127,15 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   isRunning,
   detectedCount,
   candidateIndex,
+  rowCleaning,
+  viewingSavedSession,
+  suggestedRecipe,
+  onChangeRowCleaning,
+  onResetRowCleaning,
+  onCloseSavedSessionView,
+  onResumeSavedSession,
+  onApplySuggestedRecipe,
+  onDismissSuggestedRecipe,
   onRefreshPreview,
   onStartPicker,
   onPickNext,
@@ -111,7 +150,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   onExportSelected,
   onCopySelected,
   onDeleteSelected,
-  onUpdateFieldTransforms
+  onUpdateFieldTransforms,
+  onSplitFieldIntoColumns
 }) => {
   const { t, i18n } = useTranslation();
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
@@ -119,6 +159,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   const [exportOpen, setExportOpen] = useState(false);
   const [transformFieldId, setTransformFieldId] = useState<string | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
+  const [parserTick, setParserTick] = useState(0);
+  const [hasAgColumnFilter, setHasAgColumnFilter] = useState(false);
+  const [agDisplayedCount, setAgDisplayedCount] = useState<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -130,6 +173,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       dragCleanupRef.current?.();
     };
   }, []);
+
+  useEffect(() => {
+    return subscribeTransformParsersLoaded(() => {
+      setParserTick((n) => n + 1);
+      gridApiRef.current?.refreshCells({ force: true });
+    });
+  }, []);
+
+  useEffect(() => {
+    void ensureTransformParsersLoaded(draftFields);
+  }, [draftFields]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -152,20 +206,52 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     };
   }, [exportOpen]);
 
-  const syncSelectionCount = useCallback(() => {
+  const baseUrl = currentPreview?.pageUrl || viewingSavedSession?.config.startUrl;
+  const visibleFields = useMemo(() => getVisibleFields(draftFields), [draftFields]);
+
+  const cleanedResult = useMemo(() => {
+    void parserTick;
+    return cleanRowsPreview(rows, draftFields, rowCleaning, baseUrl);
+  }, [baseUrl, draftFields, parserTick, rowCleaning, rows]);
+
+  const syncGridState = useCallback(() => {
     const api = gridApiRef.current;
-    const count = api ? api.getSelectedNodes().length : 0;
+    if (!api) return;
+    const count = api.getSelectedNodes().length;
     setSelectedCount(count);
     if (count === 0) lastSelectedIndexRef.current = null;
+    const filterModel = api.getFilterModel();
+    const filterActive = Boolean(filterModel && Object.keys(filterModel).length > 0);
+    setHasAgColumnFilter(filterActive);
+    setAgDisplayedCount(filterActive ? api.getDisplayedRowCount() : null);
   }, []);
 
   const handleGridReady = useCallback(
     (event: GridReadyEvent<ScrapedRow>) => {
       gridApiRef.current = event.api;
-      syncSelectionCount();
+      syncGridState();
     },
-    [syncSelectionCount]
+    [syncGridState]
   );
+
+  const handleResetAllCleaning = useCallback(() => {
+    gridApiRef.current?.setFilterModel(null);
+    setHasAgColumnFilter(false);
+    setAgDisplayedCount(null);
+    onResetRowCleaning();
+  }, [onResetRowCleaning]);
+
+  const buildFilteredExportOptions = useCallback((): ExportRunOptions | undefined => {
+    const api = gridApiRef.current;
+    if (!hasAgColumnFilter || !api) return undefined;
+    const visible: ScrapedRow[] = [];
+    api.forEachNodeAfterFilterAndSort((node) => {
+      if (!node.group && node.data) {
+        visible.push(node.data);
+      }
+    });
+    return { gridFilteredRows: visible };
+  }, [hasAgColumnFilter]);
 
   const handleClearSelection = useCallback(() => {
     gridApiRef.current?.deselectAll();
@@ -228,13 +314,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     window.addEventListener('pointercancel', cleanup);
   }, []);
 
-  const badgeText = showingCollected
-    ? isRunning
-      ? t('grid.badgeScrapingLive')
-      : t('grid.badgeCollected')
-    : t('grid.badgePreview');
-  const candidateInfo =
-    detectedCount > 1
+  const badgeText = viewingSavedSession
+    ? t('datasets.badgeSavedDataset')
+    : showingCollected
+      ? isRunning
+        ? t('grid.badgeScrapingLive')
+        : t('grid.badgeCollected')
+      : t('grid.badgePreview');
+
+  const candidateInfo = viewingSavedSession
+    ? viewingSavedSession.config.name || viewingSavedSession.id
+    : detectedCount > 1
       ? t('grid.tableIndex', { current: candidateIndex + 1, total: detectedCount })
       : currentPreview
         ? t('grid.autoDetected')
@@ -242,31 +332,42 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
 
   const inlineMetaParts: string[] = [];
   if (candidateInfo) inlineMetaParts.push(candidateInfo);
-  if (currentPreview?.sourceKind === 'shadow') {
-    inlineMetaParts.push(t('grid.sourceKinds.shadow'));
-  } else if (currentPreview?.sourceKind === 'iframe' || (currentPreview?.frameId && currentPreview.frameId > 0)) {
-    inlineMetaParts.push(t('grid.sourceKinds.iframe'));
-  } else if (currentPreview?.sourceKind === 'embedded-json') {
-    inlineMetaParts.push(
-      currentPreview.sourceDetail
-        ? t('grid.sourceKinds.embeddedJsonNamed', { framework: currentPreview.sourceDetail })
-        : t('grid.sourceKinds.embeddedJson')
-    );
+  if (!viewingSavedSession) {
+    if (currentPreview?.sourceKind === 'shadow') {
+      inlineMetaParts.push(t('grid.sourceKinds.shadow'));
+    } else if (currentPreview?.sourceKind === 'iframe' || (currentPreview?.frameId && currentPreview.frameId > 0)) {
+      inlineMetaParts.push(t('grid.sourceKinds.iframe'));
+    } else if (currentPreview?.sourceKind === 'embedded-json') {
+      inlineMetaParts.push(
+        currentPreview.sourceDetail
+          ? t('grid.sourceKinds.embeddedJsonNamed', { framework: currentPreview.sourceDetail })
+          : t('grid.sourceKinds.embeddedJson')
+      );
+    }
   }
-  if (draftFields.some((f) => f.transforms && f.transforms.length > 0)) {
+  if (draftFields.some((f) => (f.transforms && f.transforms.length > 0) || Boolean(f.derivedFrom))) {
     inlineMetaParts.push(t('grid.transformedTag'));
   }
   const inlineMetaText = inlineMetaParts.join(' · ');
 
-  const fieldIdsKey = draftFields.map((f) => f.id).join('\u0001');
+  const fieldIdsKey = visibleFields.map((f) => f.id).join('\u0001');
   const transformsKey = draftFields
-    .map((f) => `${f.id}:${f.transforms?.length ?? 0}:${JSON.stringify(f.transforms ?? [])}`)
+    .map((f) => `${f.id}:${f.hidden ? 1 : 0}:${JSON.stringify(f.derivedFrom ?? null)}:${JSON.stringify(f.transforms ?? [])}`)
     .join('|');
   const activeTransformField = transformFieldId
     ? draftFields.find((f) => f.id === transformFieldId) ?? null
     : null;
   const sampleTransformValue = activeTransformField
-    ? String(rows.find((r) => String(r[activeTransformField.id] ?? '').trim())?.[activeTransformField.id] ?? activeTransformField.sampleValue ?? '')
+    ? String(
+        rows.find((r) => resolveFieldValue(r, { ...activeTransformField, transforms: undefined }, draftFields, baseUrl).trim())
+          ? resolveFieldValue(
+              rows.find((r) => resolveFieldValue(r, { ...activeTransformField, transforms: undefined }, draftFields, baseUrl).trim())!,
+              { ...activeTransformField, transforms: undefined },
+              draftFields,
+              baseUrl
+            )
+          : activeTransformField.sampleValue ?? ''
+      )
     : '';
 
   const columnDefs = useMemo<ColDef<ScrapedRow>[]>(() => {
@@ -292,8 +393,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       valueGetter: (params) => (params.node?.rowIndex != null ? params.node.rowIndex + 1 : '')
     };
 
-    const dataCols: ColDef<ScrapedRow>[] = draftFields.map((field) => {
-      const hasTransforms = Boolean(field.transforms && field.transforms.length > 0);
+    const dataCols: ColDef<ScrapedRow>[] = visibleFields.map((field) => {
+      const hasComputed = Boolean((field.transforms && field.transforms.length > 0) || field.derivedFrom);
       return {
         colId: field.id,
         field: field.id,
@@ -302,7 +403,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         headerComponentParams: {
           fieldId: field.id,
           fieldName: field.name || field.id,
-          hasTransforms,
+          hasTransforms: hasComputed,
           onRenameColumn: onRenameField,
           onRemoveColumn: onRemoveField,
           onOpenTransforms: (id: string) => setTransformFieldId((prev) => (prev === id ? null : id))
@@ -312,12 +413,12 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         sortable: true,
         filter: true,
         resizable: true,
-        ...(hasTransforms
+        ...(hasComputed
           ? {
               valueGetter: (params) =>
-                applyFieldTransforms(params.data?.[field.id] ?? '', field.transforms, currentPreview?.pageUrl),
+                params.data ? resolveFieldValue(params.data, field, draftFields, baseUrl) : '',
               tooltipValueGetter: (params) =>
-                applyFieldTransforms(params.data?.[field.id] ?? '', field.transforms, currentPreview?.pageUrl)
+                params.data ? resolveFieldValue(params.data, field, draftFields, baseUrl) : ''
             }
           : { tooltipField: field.id })
       };
@@ -344,9 +445,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     };
 
     return [rowNumCol, ...dataCols, addColDef];
-    // Rebuild columnDefs only on structural/transform changes so typing in EditableHeader keeps focus
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fieldIdsKey, transformsKey, columnsRevision, currentPreview?.pageUrl, onRenameField, onRemoveField, onAddField]);
+  }, [fieldIdsKey, transformsKey, columnsRevision, parserTick, baseUrl, onRenameField, onRemoveField, onAddField]);
 
   const defaultColDef = useMemo<ColDef<ScrapedRow>>(
     () => ({
@@ -374,6 +474,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
     []
   );
 
+  const filtersActive = isRowCleaningActive(rowCleaning) || hasAgColumnFilter;
+  const visibleRowCount = agDisplayedCount ?? cleanedResult.rows.length;
+  const canResumeViewingSession = Boolean(
+    viewingSavedSession &&
+      (viewingSavedSession.status === 'paused' ||
+        viewingSavedSession.status === 'stopped' ||
+        (viewingSavedSession.config.detail?.enabled &&
+          viewingSavedSession.totals.detailsSaved + viewingSavedSession.totals.detailsFailed <
+            viewingSavedSession.totals.rowsSaved))
+  );
+
   return (
     <section
       ref={sectionRef}
@@ -391,39 +502,101 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <span className="sheet-resize-grip" />
       </div>
 
+      {viewingSavedSession && (
+        <div className="context-banner" role="status">
+          <div className="context-banner-text">
+            <strong>{t('datasets.viewingBannerTitle', { name: viewingSavedSession.config.name || viewingSavedSession.id })}</strong>
+            <span className="datasets-meta-sep" aria-hidden="true">·</span>
+            <span className="muted small tabular-nums">
+              {t('units.row', { count: viewingSavedSession.totals.rowsSaved })}
+            </span>
+          </div>
+          <div className="context-banner-actions">
+            {canResumeViewingSession && !isRunning && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => onResumeSavedSession(viewingSavedSession)}
+              >
+                {t('datasets.resumeScrape')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={onCloseSavedSessionView}
+            >
+              {t('datasets.backToLiveTab')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!viewingSavedSession && suggestedRecipe && !isRunning && (
+        <div className="context-banner context-banner-recipe" role="status">
+          <div className="context-banner-text">
+            <span>{t('recipes.matchedBanner', { name: suggestedRecipe.name })}</span>
+          </div>
+          <div className="context-banner-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => onApplySuggestedRecipe(suggestedRecipe)}
+            >
+              {t('recipes.applyNow')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={onDismissSuggestedRecipe}
+            >
+              {t('recipes.dismiss')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="sheet-toolbar">
         <div className="toolbar-left">
           <span className="badge">{badgeText}</span>
-          <span className="toolbar-count">
-            <Trans i18nKey="grid.rowsCount" values={{ count: totalCount }} components={{ strong: <strong /> }} />
+          <span className="toolbar-count tabular-nums">
+            {filtersActive ? (
+              t('grid.cleaning.showingOfTotal', { shown: visibleRowCount, total: totalCount })
+            ) : (
+              <Trans i18nKey="grid.rowsCount" values={{ count: totalCount }} components={{ strong: <strong /> }} />
+            )}
           </span>
           {inlineMetaText && <span className="muted small">{inlineMetaText}</span>}
-          <span className="toolbar-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            disabled={isRunning}
-            onClick={onStartPicker}
-          >
-            {t('hero.pickElement')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm bg-(--ink)"
-            disabled={isRunning}
-            onClick={onPickNext}
-          >
-            {t('hero.locateNext')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            disabled={isRunning}
-            title={t('grid.refreshTitle')}
-            onClick={onRefreshPreview}
-          >
-            {t('grid.refresh')}
-          </button>
+          {!viewingSavedSession && (
+            <>
+              <span className="toolbar-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={isRunning}
+                onClick={onStartPicker}
+              >
+                {t('hero.pickElement')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm bg-(--ink)"
+                disabled={isRunning}
+                onClick={onPickNext}
+              >
+                {t('hero.locateNext')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={isRunning}
+                title={t('grid.refreshTitle')}
+                onClick={onRefreshPreview}
+              >
+                {t('grid.refresh')}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-ghost"
@@ -437,7 +610,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
             <>
               <span className="toolbar-sep" aria-hidden="true" />
               <div className="selection-actions" role="group" aria-label={t('grid.selectedCount', { count: selectedCount })}>
-                <span className="selection-count-badge">
+                <span className="selection-count-badge tabular-nums">
                   {t('grid.selectedCount', { count: selectedCount })}
                 </span>
                 <button
@@ -446,20 +619,6 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   title={t('grid.copySelected')}
                   onClick={handleCopySelected}
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                  </svg>
                   <span>{t('grid.copySelected')}</span>
                 </button>
                 <button
@@ -468,21 +627,6 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   title={t('grid.exportSelected')}
                   onClick={handleExportSelected}
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
                   <span>{t('grid.exportSelected')}</span>
                 </button>
                 <button
@@ -492,20 +636,6 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   title={t('grid.deleteSelected')}
                   onClick={() => void handleDeleteSelected()}
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <polyline points="3 6 5 6 21 6" />
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                  </svg>
                   <span>{t('grid.deleteSelected')}</span>
                 </button>
                 <button
@@ -515,20 +645,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   aria-label={t('grid.clearSelection')}
                   onClick={handleClearSelection}
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
+                  ×
                 </button>
               </div>
             </>
@@ -544,7 +661,11 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               aria-expanded={exportOpen}
               onClick={() => setExportOpen((prev) => !prev)}
             >
-              <span>{t('grid.exportMenu')}</span>
+              <span>
+                {filtersActive
+                  ? t('grid.exportFilteredTrigger', { count: visibleRowCount })
+                  : t('grid.exportMenu')}
+              </span>
               <span className="export-caret" aria-hidden="true">
                 ▾
               </span>
@@ -557,7 +678,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   className="export-menu-item"
                   onClick={() => {
                     setExportOpen(false);
-                    onExportCsv();
+                    onExportCsv(buildFilteredExportOptions());
                   }}
                 >
                   {t('grid.exportCsv')}
@@ -568,7 +689,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   className="export-menu-item"
                   onClick={() => {
                     setExportOpen(false);
-                    onExportXlsx();
+                    onExportXlsx(buildFilteredExportOptions());
                   }}
                 >
                   {t('grid.exportExcel')}
@@ -579,7 +700,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   className="export-menu-item"
                   onClick={() => {
                     setExportOpen(false);
-                    onExportJsonl();
+                    onExportJsonl(buildFilteredExportOptions());
                   }}
                 >
                   {t('grid.exportJsonl')}
@@ -591,18 +712,47 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                   className="export-menu-item"
                   onClick={() => {
                     setExportOpen(false);
-                    onCopyAll();
+                    onCopyAll(buildFilteredExportOptions());
                   }}
                 >
                   {t('grid.copy')}
                 </button>
+                {filtersActive && (
+                  <>
+                    <div className="export-menu-divider" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="export-menu-item muted"
+                      onClick={() => {
+                        setExportOpen(false);
+                        onExportCsv({ unfiltered: true });
+                      }}
+                    >
+                      {t('grid.exportAllUnfilteredCsv')}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {!currentPreview || draftFields.length === 0 ? (
+      {visibleFields.length > 0 && (
+        <GridCleaningBar
+          visibleFields={visibleFields}
+          cleaning={rowCleaning}
+          hiddenEmptyCount={cleanedResult.hiddenEmptyCount}
+          duplicateCount={cleanedResult.duplicateCount}
+          quickFilteredCount={cleanedResult.quickFilteredCount}
+          hasAgColumnFilter={hasAgColumnFilter}
+          onChangeCleaning={onChangeRowCleaning}
+          onResetCleaning={handleResetAllCleaning}
+        />
+      )}
+
+      {(!currentPreview && !viewingSavedSession) || visibleFields.length === 0 ? (
         <div className="excel-empty">
           {!hasActiveTab ? (
             <p>
@@ -619,13 +769,14 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           <div className="ag-grid-inner">
             <AgGridReact<ScrapedRow>
               theme={themeMode === 'dark' ? excelQuartzDarkTheme : excelQuartzLightTheme}
-              rowData={rows}
+              rowData={cleanedResult.rows}
               columnDefs={columnDefs}
               defaultColDef={defaultColDef}
               gridOptions={gridOptions}
               onGridReady={handleGridReady}
-              onSelectionChanged={syncSelectionCount}
-              onModelUpdated={syncSelectionCount}
+              onSelectionChanged={syncGridState}
+              onFilterChanged={syncGridState}
+              onModelUpdated={syncGridState}
               localeText={i18n.language === 'bn' ? AG_GRID_LOCALE_BN : undefined}
               overlayNoRowsTemplate={`<span class='muted'>${t('grid.noRowsOverlay')}</span>`}
             />
@@ -636,8 +787,9 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
         <TransformPopover
           field={activeTransformField}
           sampleValue={sampleTransformValue}
-          baseUrl={currentPreview?.pageUrl}
+          baseUrl={baseUrl}
           onUpdateTransforms={onUpdateFieldTransforms}
+          onSplitIntoColumns={onSplitFieldIntoColumns}
           onClose={() => setTransformFieldId(null)}
         />
       )}

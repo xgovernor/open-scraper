@@ -1,4 +1,4 @@
-import { applyFieldTransforms } from '../core/transforms';
+import { getVisibleFields, resolveFieldValue } from '../core/transforms';
 import type { CsvDelimiter, FieldDef, SessionState, StoredRow } from '../shared/types';
 
 export interface ExportFormatOptions {
@@ -19,7 +19,8 @@ export function csvEscape(value: string, delimiter: CsvDelimiter = ','): string 
 export function csvHeaderLine(fields: FieldDef[], options: ExportFormatOptions = {}): string {
   const delimiter = options.delimiter ?? ',';
   const includeSourceUrl = options.includeSourceUrl ?? true;
-  const cols = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
+  const visible = getVisibleFields(fields);
+  const cols = includeSourceUrl ? ['sourceUrl', ...visible.map((f) => f.name)] : visible.map((f) => f.name);
   const line = cols.map((c) => csvEscape(c, delimiter)).join(delimiter) + '\n';
   return options.includeBom ? '\uFEFF' + line : line;
 }
@@ -33,14 +34,15 @@ export function rowsToCsv(
   const delimiter = options.delimiter ?? ',';
   const includeSourceUrl = options.includeSourceUrl ?? true;
   const emptyValue = options.emptyValue ?? '';
+  const visible = getVisibleFields(fields);
   const lines: string[] = [];
   if (includeHeader) {
-    const cols = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
+    const cols = includeSourceUrl ? ['sourceUrl', ...visible.map((f) => f.name)] : visible.map((f) => f.name);
     lines.push(cols.map((c) => csvEscape(c, delimiter)).join(delimiter));
   }
   for (const row of rows) {
-    const vals = fields.map((f) => {
-      const v = applyFieldTransforms(row.data[f.id], f.transforms, row.sourceUrl);
+    const vals = visible.map((f) => {
+      const v = resolveFieldValue(row.data, f, fields, row.sourceUrl);
       return v === undefined || v === '' ? emptyValue : v;
     });
     const full = includeSourceUrl ? [row.sourceUrl, ...vals] : vals;
@@ -57,12 +59,13 @@ export function rowsToJsonl(
 ): string {
   const includeSourceUrl = options.includeSourceUrl ?? true;
   const emptyValue = options.emptyValue ?? '';
+  const visible = getVisibleFields(fields);
   return (
     rows
       .map((row) => {
         const obj: Record<string, string> = includeSourceUrl ? { sourceUrl: row.sourceUrl } : {};
-        for (const f of fields) {
-          const v = applyFieldTransforms(row.data[f.id], f.transforms, row.sourceUrl);
+        for (const f of visible) {
+          const v = resolveFieldValue(row.data, f, fields, row.sourceUrl);
           obj[f.name] = v === undefined || v === '' ? emptyValue : v;
         }
         return JSON.stringify(obj);

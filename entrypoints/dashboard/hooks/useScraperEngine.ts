@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { DEFAULT_ROW_CLEANING } from '../../../core/row-cleaning';
 import {
   canResumePausedSession,
   isRecoveryPausedSession,
@@ -20,12 +21,15 @@ import type {
 } from '../../../shared/protocol';
 import type {
   ConnectionStatus,
+  DatasetExportFormat,
   ElementDna,
   PreExtractAction,
+  RowCleaningConfig,
   ScrapedRow,
   SelectionPreview,
   SessionDraft,
   SessionState,
+  SiteRecipe,
   TargetTab
 } from '../../../shared/types';
 import {
@@ -43,10 +47,11 @@ import {
   downloadLogsForSession,
   exportCsvData,
   exportJsonlData,
-  exportSavedSessionCsv,
+  exportSavedSession,
   exportSelectedRowsCsv,
   exportXlsxData,
   type ExportContext,
+  type ExportRunOptions,
   type OpfsExportTracker
 } from '../engine/exporters';
 import { createEngineLogger } from '../engine/logging';
@@ -67,6 +72,7 @@ import { useDetailDiscovery } from './useDetailDiscovery';
 import { useExtensionConfig } from './useExtensionConfig';
 import { useFieldDrafts } from './useFieldDrafts';
 import { useFrameInspection } from './useFrameInspection';
+import { useRecipes } from './useRecipes';
 import { useSessionRunner } from './useSessionRunner';
 import { useUrlQueue } from './useUrlQueue';
 
@@ -81,7 +87,9 @@ export function useScraperEngine() {
     render: (tr) => tr('connection.idle')
   }));
   const [activeSession, setActiveSession] = useState<SessionState | null>(null);
+  const [viewingSavedSessionId, setViewingSavedSessionId] = useState<string | null>(null);
   const [sessionRows, setSessionRows] = useState<ScrapedRow[]>([]);
+  const [rowCleaning, setRowCleaning] = useState<RowCleaningConfig>(DEFAULT_ROW_CLEANING);
   const [runMessageSpec, setRunMessageSpec] = useState<LabelSpec>(() => ({
     render: (tr) => tr('messages.inspectingPage')
   }));
@@ -90,6 +98,8 @@ export function useScraperEngine() {
 
   const activeTabRef = useRef<TargetTab | null>(null);
   const activeSessionRef = useRef<SessionState | null>(null);
+  const viewingSavedSessionIdRef = useRef<string | null>(null);
+  const rowCleaningRef = useRef<RowCleaningConfig>(DEFAULT_ROW_CLEANING);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
   const opfsTrackerRef = useRef<OpfsExportTracker>({ signature: null });
@@ -97,6 +107,8 @@ export function useScraperEngine() {
 
   activeTabRef.current = activeTab;
   activeSessionRef.current = activeSession;
+  viewingSavedSessionIdRef.current = viewingSavedSessionId;
+  rowCleaningRef.current = rowCleaning;
   settingsRef.current = settings;
 
   const setRunMessage = useCallback((value: string | ((tr: TFunction) => string)) => {
@@ -143,12 +155,26 @@ export function useScraperEngine() {
   const drafts = useFieldDrafts({
     activeTabRef,
     activeSessionRef,
+    viewingSavedSessionIdRef,
     setActiveSession,
     settingsRef,
     setSettings,
     opfsTrackerRef,
     setRunMessage
   });
+
+  const updateRowCleaning = useCallback((patch: Partial<RowCleaningConfig>) => {
+    setRowCleaning((prev) => {
+      const next = { ...prev, ...patch };
+      rowCleaningRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const resetRowCleaning = useCallback(() => {
+    rowCleaningRef.current = DEFAULT_ROW_CLEANING;
+    setRowCleaning(DEFAULT_ROW_CLEANING);
+  }, []);
 
   const frameInspector = useFrameInspection();
   const builtInAi = useBuiltInAi(true);
@@ -448,6 +474,8 @@ export function useScraperEngine() {
     if (runner.runLoopRef.current) return;
     await clearAllData();
     await clearAllOpfsExports(opfsTrackerRef.current);
+    viewingSavedSessionIdRef.current = null;
+    setViewingSavedSessionId(null);
     activeSessionRef.current = null;
     setActiveSession(null);
     setSessionRows([]);
@@ -457,10 +485,87 @@ export function useScraperEngine() {
   }, [extConfig, runner, setRunMessage]);
 
   const downloadSavedSession = useCallback(
-    async (session: SessionState) => {
-      await exportSavedSessionCsv(session, extConfig.extensionSettingsRef.current, setRunMessage);
+    async (session: SessionState, format: DatasetExportFormat = 'csv') => {
+      await exportSavedSession(session, format, extConfig.extensionSettingsRef.current, setRunMessage);
     },
     [extConfig.extensionSettingsRef, setRunMessage]
+  );
+
+  const openSavedSession = useCallback(
+    async (session: SessionState) => {
+      if (runner.runLoopRef.current) return;
+      const stored = await getSessionRows(session.id, 500);
+      viewingSavedSessionIdRef.current = session.id;
+      setViewingSavedSessionId(session.id);
+      activeSessionRef.current = session;
+      setActiveSession(session);
+      setSessionRows(stored.map((r) => r.data));
+
+      const restoredFields = session.config.fields.map((f) => ({ ...f }));
+      drafts.draftFieldsRef.current = restoredFields;
+      drafts.setDraftFields(restoredFields);
+      drafts.setOriginalFields(restoredFields.map((f) => ({ ...f })));
+
+      const restoredDetails = (session.config.detail?.fields ?? []).map((f) => ({ ...f }));
+      drafts.detailFieldsRef.current = restoredDetails;
+      drafts.setDetailFields(restoredDetails);
+      drafts.setColumnsRevision((r) => r + 1);
+
+      setSettings((prev) => {
+        const next: AdvancedSettings = {
+          ...prev,
+          scrapeMode: session.config.detail?.enabled ? 'details' : 'list',
+          detailUrlFieldId: session.config.detail?.urlFieldId ?? prev.detailUrlFieldId
+        };
+        settingsRef.current = next;
+        return next;
+      });
+      resetRowCleaning();
+      setRunMessage((tr) =>
+        tr('datasets.openedInGridMessage', {
+          name: session.config.name || session.id,
+          rows: tr('units.row', { count: session.totals.rowsSaved })
+        })
+      );
+    },
+    [drafts, resetRowCleaning, runner.runLoopRef, setRunMessage]
+  );
+
+  const closeSavedSessionView = useCallback(async () => {
+    viewingSavedSessionIdRef.current = null;
+    setViewingSavedSessionId(null);
+    resetRowCleaning();
+    if (activeSessionRef.current && !sessionMatchesPreview(activeSessionRef.current, drafts.currentPreviewRef.current)) {
+      activeSessionRef.current = null;
+      setActiveSession(null);
+      setSessionRows([]);
+    }
+    await refreshActiveTab(true);
+  }, [drafts.currentPreviewRef, refreshActiveTab, resetRowCleaning]);
+
+  const resumeSavedSession = useCallback(
+    async (session: SessionState) => {
+      if (runner.runLoopRef.current) return;
+      const needsDetailResume = Boolean(
+        session.config.detail?.enabled &&
+          session.status === 'done' &&
+          session.totals.detailsSaved + session.totals.detailsFailed < session.totals.rowsSaved
+      );
+      const prepared: SessionState = {
+        ...session,
+        status: 'paused',
+        phase: needsDetailResume ? 'details' : session.phase ?? 'list',
+        updatedAt: nowIso()
+      };
+      await putSession(prepared);
+      viewingSavedSessionIdRef.current = null;
+      setViewingSavedSessionId(null);
+      activeSessionRef.current = prepared;
+      setActiveSession(prepared);
+      drafts.ensurePreviewFromSession(prepared);
+      await runner.reopenAndResume();
+    },
+    [drafts, runner]
   );
 
   const deleteSavedSession = useCallback(
@@ -468,6 +573,10 @@ export function useScraperEngine() {
       if (runner.runLoopRef.current && runner.activeRunSessionIdRef.current === session.id) return;
       await deleteSession(session.id);
       await deleteSessionOpfsExports(session, opfsTrackerRef.current);
+      if (viewingSavedSessionIdRef.current === session.id) {
+        viewingSavedSessionIdRef.current = null;
+        setViewingSavedSessionId(null);
+      }
       if (activeSessionRef.current?.id === session.id) {
         activeSessionRef.current = null;
         setActiveSession(null);
@@ -479,6 +588,109 @@ export function useScraperEngine() {
     },
     [extConfig, runner, setRunMessage]
   );
+
+  const applyRecipeToWorkspace = useCallback(
+    async (recipe: SiteRecipe) => {
+      if (runner.runLoopRef.current) return;
+      viewingSavedSessionIdRef.current = null;
+      setViewingSavedSessionId(null);
+      resetRowCleaning();
+
+      if (activeSessionRef.current && activeSessionRef.current.status !== 'running') {
+        activeSessionRef.current = null;
+        setActiveSession(null);
+        setSessionRows([]);
+      }
+
+      nextDnaRef.current = recipe.nextDna;
+      const clonedDetailFields = (recipe.detail?.fields ?? []).map((f) => ({ ...f }));
+      drafts.detailFieldsRef.current = clonedDetailFields;
+      drafts.setDetailFields(clonedDetailFields);
+
+      setSettings((prev) => {
+        const next: AdvancedSettings = {
+          ...prev,
+          mode: recipe.mode,
+          scrapeMode: recipe.scrapeMode,
+          sessionName: recipe.name || prev.sessionName,
+          urlTemplate: recipe.urlTemplate || activeTabRef.current?.url || prev.urlTemplate,
+          nextSelector: recipe.nextSelector ?? '',
+          virtualScroll: Boolean(recipe.virtualScroll),
+          preExtractActions: recipe.preExtractActions ? recipe.preExtractActions.map((a) => ({ ...a })) : [],
+          dedupeKeyFieldId: recipe.dedupeKeyFieldId ?? '',
+          detailUrlFieldId: recipe.detail?.urlFieldId ?? prev.detailUrlFieldId,
+          detailSampleCount: recipe.detail?.sampleCount ?? prev.detailSampleCount,
+          delayMs: recipe.config?.delayMs ?? prev.delayMs,
+          jitterMs: recipe.config?.jitterMs ?? prev.jitterMs,
+          timeoutMs: recipe.config?.timeoutMs ?? prev.timeoutMs,
+          maxRetries: recipe.config?.maxRetries ?? prev.maxRetries,
+          maxPages: recipe.config?.maxPages ?? prev.maxPages,
+          concurrency: recipe.config?.concurrency ?? prev.concurrency
+        };
+        settingsRef.current = next;
+        return next;
+      });
+
+      const tab = activeTabRef.current;
+      const extractableFields = recipe.fields.filter((f) => !f.derivedFrom);
+      const fullFields = recipe.fields.map((f) => ({ ...f }));
+
+      if (tab && extractableFields.length > 0) {
+        const res = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_PREVIEW_SELECTION',
+          tabId: tab.id,
+          frameId: drafts.currentPreviewRef.current?.frameId,
+          itemSelector: recipe.itemSelector,
+          itemDna: recipe.itemDna,
+          fields: extractableFields,
+          maxRows: extConfig.extensionSettingsRef.current.maxPreviewRows
+        })) as DashboardPreviewSelectionResponse;
+
+        if (res.ok) {
+          const appliedPreview: SelectionPreview = {
+            ...res.value.preview,
+            fields: fullFields
+          };
+          drafts.currentPreviewRef.current = appliedPreview;
+          drafts.setCurrentPreview(appliedPreview);
+          drafts.setOriginalFields(fullFields.map((f) => ({ ...f })));
+          drafts.draftFieldsRef.current = fullFields;
+          drafts.setDraftFields(fullFields);
+          drafts.setColumnsRevision((r) => r + 1);
+          return;
+        }
+      }
+
+      // Fallback if tab not open or selector had 0 current matches: still load recipe fields cleanly
+      const fallbackPreview: SelectionPreview = {
+        itemSelector: recipe.itemSelector,
+        itemDna: recipe.itemDna,
+        itemCount: 0,
+        fields: fullFields,
+        rows: [],
+        pageUrl: tab?.url || recipe.sampleUrl,
+        pageTitle: tab?.title || recipe.name
+      };
+      drafts.currentPreviewRef.current = fallbackPreview;
+      drafts.setCurrentPreview(fallbackPreview);
+      drafts.setOriginalFields(fullFields.map((f) => ({ ...f })));
+      drafts.draftFieldsRef.current = fullFields;
+      drafts.setDraftFields(fullFields);
+      drafts.setColumnsRevision((r) => r + 1);
+    },
+    [drafts, extConfig.extensionSettingsRef, resetRowCleaning, runner.runLoopRef]
+  );
+
+  const recipesState = useRecipes({
+    activeTab,
+    currentPreviewRef: drafts.currentPreviewRef,
+    draftFieldsRef: drafts.draftFieldsRef,
+    detailFieldsRef: drafts.detailFieldsRef,
+    settingsRef,
+    nextDnaRef,
+    onApplyRecipeToWorkspace: applyRecipeToWorkspace,
+    setRunMessage
+  });
 
   const grantActiveSiteAccess = useCallback(async () => {
     const tab = activeTabRef.current;
@@ -544,6 +756,7 @@ export function useScraperEngine() {
   const exportContext = useMemo<ExportContext>(
     () => ({
       getActiveSession: () => activeSessionRef.current,
+      getViewingSavedSessionId: () => viewingSavedSessionIdRef.current,
       getCurrentPreview: () => drafts.currentPreviewRef.current,
       getDraftFields: () => drafts.draftFieldsRef.current,
       getDetailFields: () => drafts.detailFieldsRef.current,
@@ -551,6 +764,7 @@ export function useScraperEngine() {
       getActiveTab: () => activeTabRef.current,
       getSettings: () => settingsRef.current,
       getExtensionSettings: () => extConfig.extensionSettingsRef.current,
+      getRowCleaning: () => rowCleaningRef.current,
       opfsTracker: opfsTrackerRef.current,
       sessionMatchesCurrent: sessionMatchesPreview,
       isRecoveryPaused: isRecoveryPausedSession,
@@ -817,10 +1031,15 @@ export function useScraperEngine() {
   const runMessage = useMemo(() => runMessageSpec.render(t), [runMessageSpec, i18n.language, t]);
   const draftStatus = useMemo(() => draftStatusSpec.render(t), [draftStatusSpec, i18n.language, t]);
 
+  const viewingSavedSession =
+    activeSession && viewingSavedSessionId && activeSession.id === viewingSavedSessionId ? activeSession : null;
+
   const showingCollected = Boolean(
     activeSession &&
-      (sessionMatchesPreview(activeSession, drafts.currentPreview) || isRecoveryPausedSession(activeSession)) &&
-      activeSession.totals.rowsSaved > 0
+      (Boolean(viewingSavedSession) ||
+        sessionMatchesPreview(activeSession, drafts.currentPreview) ||
+        isRecoveryPausedSession(activeSession)) &&
+      (Boolean(viewingSavedSession) || activeSession.totals.rowsSaved > 0)
   );
   const displayFields = useMemo(() => {
     const detailFieldDefs = (
@@ -858,10 +1077,10 @@ export function useScraperEngine() {
     showingCollected && activeSession ? activeSession.totals.rowsSaved : drafts.currentPreview?.itemCount ?? 0;
   const isPaused = !runner.isRunning && canResumePausedSession(activeSession, drafts.currentPreview);
 
-  const exportCsv = useCallback(() => exportCsvData(exportContext), [exportContext]);
-  const exportJsonl = useCallback(() => exportJsonlData(exportContext), [exportContext]);
-  const exportXlsx = useCallback(() => exportXlsxData(exportContext), [exportContext]);
-  const copyAll = useCallback(() => copyDataToClipboard(exportContext), [exportContext]);
+  const exportCsv = useCallback((opts?: ExportRunOptions) => exportCsvData(exportContext, opts), [exportContext]);
+  const exportJsonl = useCallback((opts?: ExportRunOptions) => exportJsonlData(exportContext, opts), [exportContext]);
+  const exportXlsx = useCallback((opts?: ExportRunOptions) => exportXlsxData(exportContext, opts), [exportContext]);
+  const copyAll = useCallback((opts?: ExportRunOptions) => copyDataToClipboard(exportContext, opts), [exportContext]);
   const downloadLogs = useCallback(
     () => downloadLogsForSession(activeSessionRef.current, setRunMessage, i18nInstance.t.bind(i18nInstance)),
     [setRunMessage]
@@ -870,7 +1089,7 @@ export function useScraperEngine() {
     (selectedRows: ScrapedRow[]) => {
       const sourceUrl = drafts.currentPreviewRef.current?.pageUrl || activeSessionRef.current?.config.startUrl || '';
       const baseName = activeSessionRef.current?.config.name || activeTabRef.current?.title || 'openscrape';
-      exportSelectedRowsCsv(
+      void exportSelectedRowsCsv(
         selectedRows,
         displayFields,
         extConfig.extensionSettingsRef.current,
@@ -883,8 +1102,14 @@ export function useScraperEngine() {
   );
   const copySelectedRows = useCallback(
     (selectedRows: ScrapedRow[]) =>
-      copySelectedRowsToClipboard(selectedRows, displayFields, extConfig.extensionSettingsRef.current, setRunMessage),
-    [displayFields, extConfig.extensionSettingsRef, setRunMessage]
+      copySelectedRowsToClipboard(
+        selectedRows,
+        displayFields,
+        extConfig.extensionSettingsRef.current,
+        setRunMessage,
+        drafts.currentPreviewRef.current?.pageUrl || activeSessionRef.current?.config.startUrl
+      ),
+    [displayFields, drafts.currentPreviewRef, extConfig.extensionSettingsRef, setRunMessage]
   );
 
   const deleteSelectedRows = useCallback(
@@ -976,6 +1201,26 @@ export function useScraperEngine() {
     displayRows,
     totalCount,
     showingCollected,
+    viewingSavedSession,
+    viewingSavedSessionId,
+    rowCleaning,
+    recipes: recipesState.recipes,
+    matchingRecipes: recipesState.matchingRecipes,
+    suggestedRecipe: recipesState.suggestedRecipe,
+
+    refreshRecipes: recipesState.refreshRecipes,
+    saveCurrentAsRecipe: recipesState.saveCurrentAsRecipe,
+    applyRecipe: recipesState.applyRecipe,
+    deleteRecipe: recipesState.removeRecipe,
+    exportRecipesJson: recipesState.exportRecipesJson,
+    importRecipesJson: recipesState.importRecipesJson,
+    dismissSuggestedRecipe: recipesState.dismissSuggestedRecipe,
+
+    updateRowCleaning,
+    resetRowCleaning,
+    openSavedSession,
+    closeSavedSessionView,
+    resumeSavedSession,
 
     refreshStorageSummary: extConfig.refreshStorageSummary,
     refreshSavedSessions: extConfig.refreshSavedSessions,
@@ -1000,6 +1245,7 @@ export function useScraperEngine() {
     renameField: drafts.renameField,
     updateField: drafts.updateField,
     updateFieldTransforms: drafts.updateFieldTransforms,
+    splitFieldIntoColumns: drafts.splitFieldIntoColumns,
     removeField: drafts.removeField,
     addField: drafts.addField,
     resetColumns: drafts.resetColumns,

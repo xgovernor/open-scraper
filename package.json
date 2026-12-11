@@ -41,13 +41,16 @@
     "@mozilla/readability": "^0.6.0",
     "ag-grid-community": "^36.3.0",
     "ag-grid-react": "^36.3.0",
+    "chrono-node": "^2.10.3",
     "devalue": "^6.0.4",
     "fast-xml-parser": "^5.12.1",
     "feedsmith": "^3.1.0",
     "i18next": "^27.2.11",
     "kagekiri": "^2.0.0",
+    "libphonenumber-js": "^1.13.18",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3"
+    "react-i18next": "^18.0.3",
+    "valibot": "^1.6.0"
   }
 }

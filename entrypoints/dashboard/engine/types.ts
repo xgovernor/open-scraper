@@ -244,7 +244,7 @@ export function buildExportSignature(
 ): string {
   return JSON.stringify({
     sessionId,
-    fields: fields.map((f) => [f.id, f.name, f.transforms ?? null]),
+    fields: fields.map((f) => [f.id, f.name, f.transforms ?? null, f.derivedFrom ?? null, Boolean(f.hidden)]),
     delimiter: opts.delimiter ?? ',',
     includeBom: Boolean(opts.includeBom),
     includeSourceUrl: opts.includeSourceUrl ?? true,

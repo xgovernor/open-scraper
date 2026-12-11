@@ -18,6 +18,7 @@ import type {
   TargetTab
 } from '../../../shared/types';
 import { addRows, getSessionRows, iterateSessionRowsSync } from '../../../storage/db';
+import { estimateRowsBytes } from '../../../storage/session-size';
 import { appendRowsToSessionOpfs, type OpfsExportTracker } from './exporters';
 import type { EngineLogger } from './logging';
 import {
@@ -392,6 +393,9 @@ export async function processExtraction(
   const added = await addRows(toSave);
   session.totals.rowsSaved += added.saved;
   session.totals.duplicates += added.duplicates;
+  if (added.savedRows.length > 0) {
+    session.estimatedBytes = (session.estimatedBytes ?? 0) + estimateRowsBytes(added.savedRows);
+  }
 
   // For detail-enabled sessions, export after detail merge (phase 2). For list-only, append incrementally.
   if (!session.config.detail?.enabled) {

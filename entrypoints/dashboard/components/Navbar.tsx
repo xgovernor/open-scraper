@@ -1,7 +1,15 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ConnectionStatus, SessionState, TargetTab } from '../../../shared/types';
+import type {
+  ConnectionStatus,
+  DatasetExportFormat,
+  RecipeMatchRule,
+  SessionState,
+  SiteRecipe,
+  TargetTab
+} from '../../../shared/types';
 import { DatasetsMenu } from './DatasetsMenu';
+import { RecipesMenu } from './RecipesMenu';
 
 interface NavbarProps {
   activeTab: TargetTab | null;
@@ -11,8 +19,19 @@ interface NavbarProps {
   settingsOpen: boolean;
   savedSessions: SessionState[];
   activeRunningSessionId: string | null;
+  viewingSavedSessionId: string | null;
+  recipes: SiteRecipe[];
+  matchingRecipeIds: string[];
+  canSaveRecipe: boolean;
+  onRefreshRecipes: () => Promise<void>;
+  onSaveRecipe: (name?: string, match?: RecipeMatchRule, existingId?: string) => Promise<SiteRecipe | null>;
+  onApplyRecipe: (recipe: SiteRecipe) => Promise<void>;
+  onDeleteRecipe: (recipe: SiteRecipe) => Promise<void>;
+  onExportRecipes: (recipe?: SiteRecipe) => void;
+  onImportRecipes: (rawJson: string) => Promise<{ ok: boolean; count?: number; error?: string }>;
   onRefreshSavedSessions: () => Promise<void>;
-  onDownloadSavedSession: (session: SessionState) => Promise<void>;
+  onOpenSavedSession: (session: SessionState) => Promise<void>;
+  onDownloadSavedSession: (session: SessionState, format: DatasetExportFormat) => Promise<void>;
   onDeleteSavedSession: (session: SessionState) => Promise<void>;
   onToggleSettings: () => void;
   onToggleTheme: () => void;
@@ -26,7 +45,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   settingsOpen,
   savedSessions,
   activeRunningSessionId,
+  viewingSavedSessionId,
+  recipes,
+  matchingRecipeIds,
+  canSaveRecipe,
+  onRefreshRecipes,
+  onSaveRecipe,
+  onApplyRecipe,
+  onDeleteRecipe,
+  onExportRecipes,
+  onImportRecipes,
   onRefreshSavedSessions,
+  onOpenSavedSession,
   onDownloadSavedSession,
   onDeleteSavedSession,
   onToggleSettings,
@@ -53,10 +83,26 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
       <div className="navbar-actions">
         <div className={`pill pill-${connectionStatus}`}>{connectionLabel}</div>
+        <RecipesMenu
+          recipes={recipes}
+          matchingRecipeIds={matchingRecipeIds}
+          activeUrl={activeTab?.url ?? ''}
+          activeTitle={activeTab?.title ?? ''}
+          canSave={canSaveRecipe}
+          isRunning={Boolean(activeRunningSessionId)}
+          onRefresh={onRefreshRecipes}
+          onSaveRecipe={onSaveRecipe}
+          onApplyRecipe={onApplyRecipe}
+          onDeleteRecipe={onDeleteRecipe}
+          onExportRecipes={onExportRecipes}
+          onImportRecipes={onImportRecipes}
+        />
         <DatasetsMenu
           sessions={savedSessions}
           activeRunningSessionId={activeRunningSessionId}
+          viewingSavedSessionId={viewingSavedSessionId}
           onRefresh={onRefreshSavedSessions}
+          onOpen={onOpenSavedSession}
           onDownload={onDownloadSavedSession}
           onDelete={onDeleteSavedSession}
         />

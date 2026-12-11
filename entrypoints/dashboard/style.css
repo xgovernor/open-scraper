@@ -1706,3 +1706,277 @@ body {
   gap: 6px;
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.transform-tab-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.transform-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.transform-tab-btn.is-active {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.transform-phone-config {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.transform-sub-field {
+  display: grid;
+  gap: 3px;
+}
+
+.split-delimiter-row {
+  display: grid;
+  gap: 5px;
+}
+
+.split-preset-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.split-columns-preview {
+  display: grid;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.split-column-row {
+  display: grid;
+  grid-template-columns: 1fr minmax(72px, 0.8fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.split-part-sample {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid-cleaning-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.grid-cleaning-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.grid-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.grid-search-icon {
+  position: absolute;
+  inset-inline-start: 8px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.grid-search-input {
+  height: 27px;
+  width: 190px;
+  padding: 2px 8px 2px 26px !important;
+  font-size: 12px;
+}
+
+.cleaning-toggle-active {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+
+.grid-dedupe-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.grid-dedupe-select {
+  height: 27px;
+  padding: 2px 8px !important;
+  font-size: 12px;
+  min-width: 120px;
+}
+
+.grid-cleaning-summary {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  flex-shrink: 0;
+}
+
+.context-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.context-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.datasets-popover-wide,
+.recipes-popover {
+  width: min(390px, calc(100vw - 24px));
+}
+
+.datasets-item-open-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+}
+
+.datasets-item-open-btn:hover:not(:disabled) {
+  background: var(--surface-soft);
+}
+
+.datasets-item.is-matched {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--card));
+}
+
+.datasets-meta-truncate {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.datasets-meta-match {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.datasets-meta-warn {
+  color: var(--warn, #d97706);
+  font-weight: 600;
+}
+
+.dataset-format-btn {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.dataset-format-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.dataset-format-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.recipes-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.recipes-save-form {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.recipes-error {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--err);
+  background: var(--err-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--err) 25%, var(--line));
+}
+
+

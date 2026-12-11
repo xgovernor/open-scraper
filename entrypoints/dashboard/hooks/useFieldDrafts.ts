@@ -9,13 +9,15 @@ import type {
   SessionState,
   TargetTab
 } from '../../../shared/types';
+import { putSession } from '../../../storage/db';
 import type { OpfsExportTracker } from '../engine/exporters';
-import { uid, type AdvancedSettings } from '../engine/types';
+import { nowIso, uid, type AdvancedSettings } from '../engine/types';
 import i18nInstance from '../i18n';
 
 interface UseFieldDraftsArgs {
   activeTabRef: React.MutableRefObject<TargetTab | null>;
   activeSessionRef: React.MutableRefObject<SessionState | null>;
+  viewingSavedSessionIdRef?: React.MutableRefObject<string | null>;
   setActiveSession: React.Dispatch<React.SetStateAction<SessionState | null>>;
   settingsRef: React.MutableRefObject<AdvancedSettings>;
   setSettings: React.Dispatch<React.SetStateAction<AdvancedSettings>>;
@@ -26,6 +28,7 @@ interface UseFieldDraftsArgs {
 export function useFieldDrafts({
   activeTabRef,
   activeSessionRef,
+  viewingSavedSessionIdRef,
   setActiveSession,
   settingsRef,
   setSettings,
@@ -109,12 +112,21 @@ export function useFieldDrafts({
   const syncFieldsToSession = useCallback(
     (fields: FieldDef[]) => {
       const sess = activeSessionRef.current;
-      if (sess && sessionMatchesPreview(sess, currentPreviewRef.current)) {
-        sess.config.fields = fields.map((f) => ({ ...f }));
-        setActiveSession({ ...sess, config: { ...sess.config, fields: sess.config.fields } });
+      const isViewingSaved = Boolean(sess && viewingSavedSessionIdRef?.current === sess.id);
+      if (sess && (isViewingSaved || sessionMatchesPreview(sess, currentPreviewRef.current))) {
+        const updated: SessionState = {
+          ...sess,
+          config: { ...sess.config, fields: fields.map((f) => ({ ...f })) },
+          updatedAt: nowIso()
+        };
+        activeSessionRef.current = updated;
+        setActiveSession(updated);
+        if (isViewingSaved) {
+          void putSession(updated).catch(() => {});
+        }
       }
     },
-    [activeSessionRef, setActiveSession]
+    [activeSessionRef, setActiveSession, viewingSavedSessionIdRef]
   );
 
   const renameField = useCallback(
@@ -281,9 +293,21 @@ export function useFieldDrafts({
           const next = prev.map((f) => (f.id === fieldId ? { ...f, transforms: clean } : f));
           detailFieldsRef.current = next;
           const sess = activeSessionRef.current;
+          const isViewingSaved = Boolean(sess && viewingSavedSessionIdRef?.current === sess.id);
           if (sess?.config.detail?.enabled) {
-            sess.config.detail.fields = next.map((f) => ({ ...f }));
-            setActiveSession({ ...sess });
+            const updated: SessionState = {
+              ...sess,
+              config: {
+                ...sess.config,
+                detail: { ...sess.config.detail, fields: next.map((f) => ({ ...f })) }
+              },
+              updatedAt: nowIso()
+            };
+            activeSessionRef.current = updated;
+            setActiveSession(updated);
+            if (isViewingSaved) {
+              void putSession(updated).catch(() => {});
+            }
           }
           return next;
         });
@@ -291,7 +315,79 @@ export function useFieldDrafts({
       opfsTrackerRef.current.signature = null;
       setColumnsRevision((r) => r + 1);
     },
-    [activeSessionRef, opfsTrackerRef, setActiveSession, syncFieldsToSession]
+    [activeSessionRef, opfsTrackerRef, setActiveSession, syncFieldsToSession, viewingSavedSessionIdRef]
+  );
+
+  const splitFieldIntoColumns = useCallback(
+    (sourceFieldId: string, separator: string, columnNames: string[], hideOriginal: boolean) => {
+      if (!separator || columnNames.length < 2) return;
+      const createDerived = (source: FieldDef): FieldDef[] =>
+        columnNames.map((name, idx) => ({
+          id: `${source.id}_split_${idx}_${uid().slice(-4)}`,
+          name: name.trim() || `${source.name || source.id} ${idx + 1}`,
+          kind: 'text',
+          selector: source.selector,
+          derivedFrom: {
+            sourceFieldId: source.id,
+            separator,
+            index: idx
+          }
+        }));
+
+      const inDraftIdx = draftFieldsRef.current.findIndex((f) => f.id === sourceFieldId);
+      if (inDraftIdx >= 0) {
+        setDraftFields((prev) => {
+          const idx = prev.findIndex((f) => f.id === sourceFieldId);
+          if (idx < 0) return prev;
+          const source = prev[idx];
+          const derived = createDerived(source);
+          const next = [...prev];
+          if (hideOriginal) {
+            next[idx] = { ...source, hidden: true };
+          }
+          next.splice(idx + 1, 0, ...derived);
+          draftFieldsRef.current = next;
+          syncFieldsToSession(next);
+          return next;
+        });
+      } else {
+        setDetailFields((prev) => {
+          const idx = prev.findIndex((f) => f.id === sourceFieldId);
+          if (idx < 0) return prev;
+          const source = prev[idx];
+          const derived = createDerived(source);
+          const next = [...prev];
+          if (hideOriginal) {
+            next[idx] = { ...source, hidden: true };
+          }
+          next.splice(idx + 1, 0, ...derived);
+          detailFieldsRef.current = next;
+          const sess = activeSessionRef.current;
+          const isViewingSaved = Boolean(sess && viewingSavedSessionIdRef?.current === sess.id);
+          if (sess?.config.detail?.enabled) {
+            const updated: SessionState = {
+              ...sess,
+              config: {
+                ...sess.config,
+                detail: { ...sess.config.detail, fields: next.map((f) => ({ ...f })) }
+              },
+              updatedAt: nowIso()
+            };
+            activeSessionRef.current = updated;
+            setActiveSession(updated);
+            if (isViewingSaved) {
+              void putSession(updated).catch(() => {});
+            }
+          }
+          return next;
+        });
+      }
+
+      opfsTrackerRef.current.signature = null;
+      setColumnsRevision((r) => r + 1);
+      setRunMessage((tr) => tr('grid.transforms.splitCreatedMessage', { count: columnNames.length }));
+    },
+    [activeSessionRef, opfsTrackerRef, setActiveSession, setRunMessage, syncFieldsToSession, viewingSavedSessionIdRef]
   );
 
   return {
@@ -327,6 +423,7 @@ export function useFieldDrafts({
     removeDetailField,
     addDetailField,
     resetDetailFields,
-    updateFieldTransforms
+    updateFieldTransforms,
+    splitFieldIntoColumns
   };
 }

@@ -1,26 +1,29 @@
 import type { ScrapeLogEntry, SessionState, StoredRow } from '../shared/types';
 
 const DB_NAME = 'openscrape';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const ROW_CHUNK = 500;
 const STREAM_CHUNK = 1000;
 
 let cachedDbPromise: Promise<IDBDatabase> | null = null;
 
-function req<T>(request: IDBRequest<T>): Promise<T> {
+export function idbReq<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
   });
 }
 
-function txDone(tx: IDBTransaction): Promise<void> {
+export function idbTxDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
   });
 }
+
+const req = idbReq;
+const txDone = idbTxDone;
 
 export function openDb(): Promise<IDBDatabase> {
   if (cachedDbPromise) return cachedDbPromise;
@@ -41,6 +44,11 @@ export function openDb(): Promise<IDBDatabase> {
         const logs = db.createObjectStore('logs', { keyPath: 'id' });
         logs.createIndex('by_session', 'sessionId', { unique: false });
         logs.createIndex('by_session_ts', ['sessionId', 'ts'], { unique: false });
+      }
+      if (!db.objectStoreNames.contains('recipes')) {
+        const recipes = db.createObjectStore('recipes', { keyPath: 'id' });
+        recipes.createIndex('by_hostname', 'match.hostname', { unique: false });
+        recipes.createIndex('by_updated', 'updatedAt', { unique: false });
       }
     };
     request.onsuccess = () => {

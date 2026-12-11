@@ -65,6 +65,8 @@ export type FieldSource =
   | 'embedded-json'
   | 'ai-fallback';
 
+export type PhoneOutputFormat = 'e164' | 'international' | 'national';
+
 export type ColumnTransform =
   | { type: 'trim' }
   | { type: 'regex-extract'; pattern: string; group?: number; flags?: string }
@@ -73,7 +75,15 @@ export type ColumnTransform =
   | { type: 'number'; decimals?: number }
   | { type: 'date-iso' }
   | { type: 'resolve-url' }
-  | { type: 'affix'; prefix?: string; suffix?: string };
+  | { type: 'affix'; prefix?: string; suffix?: string }
+  | { type: 'email' }
+  | { type: 'phone'; country?: string; format?: PhoneOutputFormat };
+
+export interface FieldDerivedFrom {
+  sourceFieldId: string;
+  separator: string;
+  index: number;
+}
 
 export interface FieldDef {
   id: string;
@@ -96,6 +106,58 @@ export interface FieldDef {
   sampleValue?: string;
   /** Non-destructive presentation & export transforms applied at display/export time. */
   transforms?: ColumnTransform[];
+  /** Non-destructive split derivation referencing a source column. */
+  derivedFrom?: FieldDerivedFrom;
+  /** Hide column from grid display & export without deleting underlying raw data. */
+  hidden?: boolean;
+}
+
+export interface RowCleaningConfig {
+  quickFilter: string;
+  hideEmptyRows: boolean;
+  /** Empty string = off, '__all__' = full row dedupe, otherwise a specific field ID. */
+  dedupeFieldId: string;
+}
+
+export type DatasetExportFormat = 'csv' | 'xlsx' | 'jsonl';
+
+export type RecipeMatchKind = 'domain' | 'path-prefix' | 'url-pattern';
+
+export interface RecipeMatchRule {
+  kind: RecipeMatchKind;
+  hostname: string;
+  pathPrefix?: string;
+  pattern?: string;
+}
+
+export interface SiteRecipe {
+  id: string;
+  schemaVersion: 1;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  match: RecipeMatchRule;
+  sampleUrl: string;
+  mode: CrawlMode | 'single-page';
+  scrapeMode: 'list' | 'details';
+  itemSelector: string;
+  itemDna?: ContainerDna;
+  fields: FieldDef[];
+  dedupeKeyFieldId: string | null;
+  nextSelector?: string;
+  nextDna?: ElementDna;
+  virtualScroll?: boolean;
+  preExtractActions?: PreExtractAction[];
+  urlTemplate?: string;
+  detail?: DetailConfig;
+  config?: Partial<CrawlConfig>;
+}
+
+export interface RecipeExportEnvelope {
+  schemaVersion: 1;
+  app: 'openscrape';
+  exportedAt: string;
+  recipes: SiteRecipe[];
 }
 
 export interface ScrapedRow {
@@ -218,6 +280,8 @@ export interface SessionState {
   totals: SessionTotals;
   lastError?: string;
   lastCheckpointAt?: string;
+  /** Incremental UTF-8 byte estimate for rows + logs stored in IndexedDB. */
+  estimatedBytes?: number;
 }
 
 export interface StoredRow {

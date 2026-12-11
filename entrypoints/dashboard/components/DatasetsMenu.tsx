@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SessionState } from '../../../shared/types';
+import type { DatasetExportFormat, SessionState } from '../../../shared/types';
+import { computeSessionStorageBytes, formatByteSize } from '../../../storage/session-size';
 
 interface DatasetsMenuProps {
   sessions: SessionState[];
   activeRunningSessionId: string | null;
+  viewingSavedSessionId: string | null;
   onRefresh: () => Promise<void>;
-  onDownload: (session: SessionState) => Promise<void>;
+  onOpen: (session: SessionState) => Promise<void>;
+  onDownload: (session: SessionState, format: DatasetExportFormat) => Promise<void>;
   onDelete: (session: SessionState) => Promise<void>;
 }
 
@@ -36,13 +39,16 @@ function formatShortDate(iso: string, locale?: string): string {
 export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
   sessions,
   activeRunningSessionId,
+  viewingSavedSessionId,
   onRefresh,
+  onOpen,
   onDownload,
   onDelete
 }) => {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sizesById, setSizesById] = useState<Record<string, number>>({});
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -63,6 +69,25 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
     };
   }, [open]);
 
+  // Compute & cache IndexedDB + OPFS byte sizes for listed sessions when menu opens
+  useEffect(() => {
+    if (!open || sessions.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const session of sessions) {
+        if (cancelled) return;
+        const size = await computeSessionStorageBytes(session);
+        if (cancelled) return;
+        setSizesById((prev) =>
+          prev[session.id] === size.totalBytes ? prev : { ...prev, [session.id]: size.totalBytes }
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, sessions]);
+
   const handleToggle = () => {
     setOpen((prev) => {
       const next = !prev;
@@ -71,11 +96,22 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
     });
   };
 
-  const handleDownload = async (session: SessionState) => {
+  const handleOpen = async (session: SessionState) => {
     if (busyId) return;
-    setBusyId(`dl:${session.id}`);
+    setBusyId(`open:${session.id}`);
     try {
-      await onDownload(session);
+      await onOpen(session);
+      setOpen(false);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDownload = async (session: SessionState, format: DatasetExportFormat) => {
+    if (busyId) return;
+    setBusyId(`dl:${session.id}:${format}`);
+    try {
+      await onDownload(session, format);
     } finally {
       setBusyId(null);
     }
@@ -120,7 +156,7 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
       </button>
 
       {open && (
-        <div className="datasets-popover" role="menu" aria-label={t('datasets.title')}>
+        <div className="datasets-popover datasets-popover-wide" role="menu" aria-label={t('datasets.title')}>
           <div className="datasets-popover-header">
             <span className="datasets-popover-title">{t('datasets.title')}</span>
             <span className="datasets-popover-count">{sessions.length}</span>
@@ -135,59 +171,75 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
                 const title = session.config.name?.trim() || host || session.id;
                 const dateLabel = formatShortDate(session.updatedAt || session.createdAt, i18n.language);
                 const rowsCount = session.totals.rowsSaved;
+                const byteSize = sizesById[session.id] ?? session.estimatedBytes;
                 const isThisRunning = activeRunningSessionId === session.id;
-                const isDownloading = busyId === `dl:${session.id}`;
-                const isDeleting = busyId === `del:${session.id}`;
+                const isViewing = viewingSavedSessionId === session.id;
+                const isPaused = session.status === 'paused';
+                const isBusy = busyId?.includes(session.id) ?? false;
 
                 return (
-                  <li key={session.id} className="datasets-item">
-                    <div className="datasets-item-info">
+                  <li key={session.id} className={`datasets-item${isViewing ? ' is-matched' : ''}`}>
+                    <button
+                      type="button"
+                      className="datasets-item-open-btn"
+                      disabled={isBusy}
+                      title={t('datasets.openInGridTitle', { name: title })}
+                      onClick={() => void handleOpen(session)}
+                    >
                       <div className="datasets-item-name" title={session.config.startUrl || title}>
                         {title}
                       </div>
                       <div className="datasets-item-meta">
-                        <span>{t('units.row', { count: rowsCount })}</span>
+                        <span className="tabular-nums">{t('units.row', { count: rowsCount })}</span>
+                        {typeof byteSize === 'number' && (
+                          <>
+                            <span className="datasets-meta-sep" aria-hidden="true">·</span>
+                            <span className="tabular-nums">{formatByteSize(byteSize)}</span>
+                          </>
+                        )}
                         {dateLabel && (
                           <>
                             <span className="datasets-meta-sep" aria-hidden="true">·</span>
                             <span>{dateLabel}</span>
                           </>
                         )}
+                        {isPaused && (
+                          <>
+                            <span className="datasets-meta-sep" aria-hidden="true">·</span>
+                            <span className="datasets-meta-warn">{t('datasets.statusPaused')}</span>
+                          </>
+                        )}
                       </div>
-                    </div>
+                    </button>
 
                     <div className="datasets-item-actions">
-                      <button
-                        type="button"
-                        className="dataset-action-btn"
-                        aria-label={t('datasets.downloadAria', { name: title })}
-                        title={rowsCount === 0 ? t('datasets.noRowsToDownload') : t('datasets.downloadTitle')}
-                        disabled={rowsCount === 0 || isDownloading || isDeleting}
-                        onClick={() => void handleDownload(session)}
-                      >
-                        <svg
-                          width="13"
-                          height="13"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
+                      {(['csv', 'xlsx', 'jsonl'] as DatasetExportFormat[]).map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          className="dataset-format-btn"
+                          aria-label={t('datasets.downloadFormatAria', {
+                            name: title,
+                            format: fmt.toUpperCase()
+                          })}
+                          title={
+                            rowsCount === 0
+                              ? t('datasets.noRowsToDownload')
+                              : t('datasets.downloadFormatTitle', { format: fmt.toUpperCase() })
+                          }
+                          disabled={rowsCount === 0 || isBusy}
+                          onClick={() => void handleDownload(session, fmt)}
                         >
-                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                          <polyline points="7 10 12 15 17 10" />
-                          <line x1="12" y1="15" x2="12" y2="3" />
-                        </svg>
-                      </button>
+                          {fmt === 'xlsx' ? 'XLSX' : fmt.toUpperCase()}
+                        </button>
+                      ))}
 
                       <button
                         type="button"
                         className="dataset-action-btn dataset-action-btn-danger"
                         aria-label={t('datasets.deleteAria', { name: title })}
                         title={isThisRunning ? t('datasets.cannotDeleteRunning') : t('datasets.deleteTitle')}
-                        disabled={isThisRunning || isDeleting || isDownloading}
+                        disabled={isThisRunning || isBusy}
                         onClick={() => void handleDelete(session)}
                       >
                         <svg

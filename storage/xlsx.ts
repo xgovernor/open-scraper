@@ -1,4 +1,4 @@
-import { applyFieldTransforms } from '../core/transforms';
+import { getVisibleFields, resolveFieldValue } from '../core/transforms';
 import type { FieldDef, StoredRow } from '../shared/types';
 import type { ExportFormatOptions } from './export';
 
@@ -330,7 +330,10 @@ export function createXlsxSheetBuilder(
   const includeSourceUrl = options.includeSourceUrl ?? true;
   const emptyValue = options.emptyValue ?? '';
   const sheetName = options.sheetName || 'Data';
-  const headerNames = includeSourceUrl ? ['sourceUrl', ...fields.map((f) => f.name)] : fields.map((f) => f.name);
+  const visibleFields = getVisibleFields(fields);
+  const headerNames = includeSourceUrl
+    ? ['sourceUrl', ...visibleFields.map((f) => f.name)]
+    : visibleFields.map((f) => f.name);
 
   const sheetChunks: Uint8Array[] = [
     textEncoder.encode(
@@ -348,8 +351,8 @@ export function createXlsxSheetBuilder(
       const xmlRows: string[] = [];
       for (const row of rows) {
         dataRowCount++;
-        const values = fields.map((field) => {
-          const val = applyFieldTransforms(row.data[field.id], field.transforms, row.sourceUrl);
+        const values = visibleFields.map((field) => {
+          const val = resolveFieldValue(row.data, field, fields, row.sourceUrl);
           return val === undefined || val === '' ? emptyValue : val;
         });
         const full = includeSourceUrl ? [row.sourceUrl, ...values] : values;
