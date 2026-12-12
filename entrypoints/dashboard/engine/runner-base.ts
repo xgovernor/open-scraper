@@ -48,6 +48,7 @@ export interface CrawlRunnerContext {
   updateTab: (tab: TargetTab | null) => void;
   persistSession: (session: SessionState) => Promise<void>;
   setSessionRows: (rows: ScrapedRow[]) => void;
+  setSessionRowEntries?: (rows: StoredRow[]) => void;
   markPausedForTabClosed: (session: SessionState, error?: unknown) => Promise<void>;
   markPausedForBlock: (
     session: SessionState,
@@ -375,7 +376,7 @@ export async function processExtraction(
     ctx.seenFingerprints.add(fingerprint);
     if (dedupeKey) ctx.seenDedupeKeys.add(dedupeKey);
     const detailUrl = session.config.detail?.enabled
-      ? getRowDetailUrl(data, session.config.detail.urlFieldId, sourceUrl)
+      ? getRowDetailUrl(data, session.config.detail.urlFieldId, sourceUrl, session.config.fields)
       : null;
     toSave.push({
       sessionId: session.id,
@@ -413,7 +414,9 @@ export async function checkpoint(
   session.currentUrl = url;
   session.lastCheckpointAt = nowIso();
   await ctx.persistSession(session);
-  const stored = await getSessionRows(session.id, 500);
+  const pageSize = ctx.getExtensionSettings().gridPageSize ?? 500;
+  const stored = await getSessionRows(session.id, pageSize);
+  ctx.setSessionRowEntries?.(stored);
   ctx.setSessionRows(stored.map((r) => r.data));
 }
 

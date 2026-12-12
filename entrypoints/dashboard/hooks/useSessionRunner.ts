@@ -19,9 +19,10 @@ import type {
   SelectionPreview,
   SessionConfig,
   SessionState,
+  StoredRow,
   TargetTab
 } from '../../../shared/types';
-import { getAllSessions, getSessionRows, putSession } from '../../../storage/db';
+import { getAllSessions, getSessionRowsPage, putSession } from '../../../storage/db';
 import {
   ensureSessionOpfsExports,
   rebuildSessionOpfsExports,
@@ -33,6 +34,7 @@ import {
   handleInterrupt,
   loadSessionSeenKeys,
   navigateTo,
+  runApiReplay,
   runDetailPhase,
   runInfiniteScroll,
   runNextButton,
@@ -70,6 +72,8 @@ interface UseSessionRunnerArgs {
   pickedDetailTabUrlRef: React.MutableRefObject<string | null>;
   setActiveSession: React.Dispatch<React.SetStateAction<SessionState | null>>;
   setSessionRows: React.Dispatch<React.SetStateAction<ScrapedRow[]>>;
+  setSessionRowEntries: React.Dispatch<React.SetStateAction<StoredRow[]>>;
+  setCurrentPage: React.Dispatch<React.SetStateAction<number>>;
   setDraftFields: React.Dispatch<React.SetStateAction<FieldDef[]>>;
   setOriginalFields: React.Dispatch<React.SetStateAction<FieldDef[]>>;
   setDetailFields: React.Dispatch<React.SetStateAction<FieldDef[]>>;
@@ -99,6 +103,8 @@ export function useSessionRunner({
   pickedDetailTabUrlRef,
   setActiveSession,
   setSessionRows,
+  setSessionRowEntries,
+  setCurrentPage,
   setDraftFields,
   setOriginalFields,
   setDetailFields,
@@ -236,6 +242,7 @@ export function useSessionRunner({
       updateTab,
       persistSession,
       setSessionRows,
+      setSessionRowEntries,
       markPausedForTabClosed,
       markPausedForBlock,
       playNotification
@@ -249,6 +256,7 @@ export function useSessionRunner({
       persistSession,
       playNotification,
       setRunMessage,
+      setSessionRowEntries,
       setSessionRows,
       updateTab
     ]
@@ -296,7 +304,10 @@ export function useSessionRunner({
         settingsRef.current = next;
         return next;
       });
-      const rows = await getSessionRows(session.id, 500);
+      const pageSize = extensionSettingsRef.current.gridPageSize ?? 500;
+      const rows = await getSessionRowsPage(session.id, 1, pageSize);
+      setCurrentPage(1);
+      setSessionRowEntries(rows);
       setSessionRows(rows.map((r) => r.data));
       if (wasTabClosed) {
         const resumeUrl = session.currentUrl || session.config.startUrl;
@@ -317,7 +328,7 @@ export function useSessionRunner({
         );
       }
     },
-    [activeSessionRef, nextDnaRef, setActiveSession, setRunMessage, setSessionRows, setSettings, settingsRef]
+    [activeSessionRef, extensionSettingsRef, nextDnaRef, setActiveSession, setCurrentPage, setRunMessage, setSessionRowEntries, setSessionRows, setSettings, settingsRef]
   );
 
   useEffect(() => {
@@ -406,6 +417,7 @@ export function useSessionRunner({
       itemDna: preview.itemDna,
       fields: fields.map((f) => ({ ...f })),
       dedupeKeyFieldId: cfg.dedupeKeyFieldId || null,
+      apiReplay: preview.apiReplay,
       config: {
         delayMs: Math.max(0, Number(cfg.delayMs || 0)),
         jitterMs: Math.max(0, Number(cfg.jitterMs || 0)),
@@ -475,7 +487,9 @@ export function useSessionRunner({
             cfg.detailUrlFieldId || draftFieldsRef.current.find((f) => f.kind === 'link')?.id || '';
           if (detailUrlFieldId) {
             for (const row of preview.rows) {
-              urlsToAuthorize.push(getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl));
+              urlsToAuthorize.push(
+                getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl, draftFieldsRef.current)
+              );
             }
           }
         }
@@ -553,6 +567,8 @@ export function useSessionRunner({
         }
         setRecovery(null);
         session = buildSession(config);
+        setCurrentPage(1);
+        setSessionRowEntries([]);
         setSessionRows([]);
         await ensureSessionOpfsExports(session, exportOpts, opfsTrackerRef.current);
         await loadSessionSeenKeys(session.id, seenFingerprintsRef.current, seenDedupeKeysRef.current);
@@ -639,7 +655,9 @@ export function useSessionRunner({
                 initialRunUrl = session.config.startUrl;
               }
             }
-            if (session.config.mode === 'url-range') {
+            if (session.config.apiReplay) {
+              await runApiReplay(runnerContext, session, runTabId);
+            } else if (session.config.mode === 'url-range') {
               await runUrlRange(runnerContext, session, runTabId, initialRunUrl, useSandbox);
             } else if (session.config.mode === 'next-button') {
               await runNextButton(runnerContext, session, runTabId, useSandbox);
@@ -727,7 +745,10 @@ export function useSessionRunner({
           } else if (session.status !== 'error') {
             setConn('connected', (tr) => tr('connection.ready'));
           }
-          const stored = await getSessionRows(session.id, 500);
+          const pageSize = extensionSettingsRef.current.gridPageSize ?? 500;
+          const stored = await getSessionRowsPage(session.id, 1, pageSize);
+          setCurrentPage(1);
+          setSessionRowEntries(stored);
           setSessionRows(stored.map((r) => r.data));
           await refreshStorageSummary();
         }
@@ -760,6 +781,8 @@ export function useSessionRunner({
       setDraftFields,
       setOriginalFields,
       setRunMessage,
+      setCurrentPage,
+      setSessionRowEntries,
       setSessionRows,
       setSettings,
       settingsRef,

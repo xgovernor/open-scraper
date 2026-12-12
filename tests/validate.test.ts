@@ -54,6 +54,30 @@ describe('sanitizeExtensionSettings', () => {
     const enabled = sanitizeExtensionSettings({ enableBuiltInAiFallback: true });
     expect(enabled.enableBuiltInAiFallback).toBe(true);
   });
+
+  it('validates aiInputLanguage, aiOutputLanguage, gridPageSize, and csvFormulaGuard', () => {
+    const valid = sanitizeExtensionSettings({
+      aiInputLanguage: 'es',
+      aiOutputLanguage: 'ja',
+      gridPageSize: 1000,
+      csvFormulaGuard: true
+    });
+    expect(valid.aiInputLanguage).toBe('es');
+    expect(valid.aiOutputLanguage).toBe('ja');
+    expect(valid.gridPageSize).toBe(1000);
+    expect(valid.csvFormulaGuard).toBe(true);
+
+    const invalid = sanitizeExtensionSettings({
+      aiInputLanguage: 'zz',
+      aiOutputLanguage: 'pt',
+      gridPageSize: 999,
+      csvFormulaGuard: 'yes'
+    });
+    expect(invalid.aiInputLanguage).toBe('en');
+    expect(invalid.aiOutputLanguage).toBe('en');
+    expect(invalid.gridPageSize).toBe(500);
+    expect(invalid.csvFormulaGuard).toBe(false);
+  });
 });
 
 describe('isSafeHttpUrl', () => {

@@ -12,7 +12,10 @@ import {
   toOriginPattern,
   type SiteAccessState
 } from '../../../shared/permissions';
-import type { DashboardCheckIncognitoResponse } from '../../../shared/protocol';
+import type {
+  DashboardCheckIncognitoResponse,
+  DashboardOpenExtensionSettingsResponse
+} from '../../../shared/protocol';
 import {
   DEFAULT_EXTENSION_SETTINGS,
   type ConnectionStatus,
@@ -168,11 +171,16 @@ export function useExtensionConfig({
 
   const openExtensionSettings = useCallback(async () => {
     try {
-      await browser.runtime.sendMessage({ type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS' });
+      const res = (await browser.runtime.sendMessage({
+        type: 'DASHBOARD_OPEN_EXTENSION_SETTINGS'
+      })) as DashboardOpenExtensionSettingsResponse;
+      if (res?.ok && res.value.browser === 'firefox') {
+        setRunMessage((tr) => tr('messages.firefoxExtensionsHint'));
+      }
     } catch {
-      // ignore
+      setRunMessage((tr) => tr('messages.firefoxExtensionsHint'));
     }
-  }, []);
+  }, [setRunMessage]);
 
   const toggleTheme = useCallback(() => {
     updateExtensionSettings({ theme: extensionSettingsRef.current.theme === 'dark' ? 'light' : 'dark' });

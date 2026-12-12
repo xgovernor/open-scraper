@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
 import { PHONE_COUNTRIES } from '../../../core/phone-countries';
 import {
   loadDateParser,
@@ -7,7 +8,7 @@ import {
   subscribeTransformParsersLoaded
 } from '../../../core/transform-parsers';
 import { applyColumnTransform, applyFieldTransforms, describeTransform } from '../../../core/transforms';
-import type { ColumnTransform, FieldDef, PhoneOutputFormat } from '../../../shared/types';
+import type { AiLanguage, ColumnTransform, FieldDef, PhoneOutputFormat } from '../../../shared/types';
 import { appendColumnTransform, removeColumnTransformAt } from '../hooks/useColumnTransforms';
 import { PopupPanel } from './PopupPanel';
 
@@ -16,6 +17,18 @@ interface TransformPopoverProps {
   anchorEl: HTMLElement | null;
   sampleValue: string;
   baseUrl?: string;
+  builtInAiAvailability?: BuiltInAiAvailability;
+  isBuiltInAiDownloading?: boolean;
+  builtInAiProgress?: number | null;
+  aiOutputLanguage?: AiLanguage;
+  onDownloadBuiltInAi?: () => void;
+  onEnrichColumnWithAi?: (
+    sourceFieldId: string,
+    newColumnName: string,
+    instruction: string,
+    onProgress: (completed: number, total: number) => void,
+    signal: AbortSignal
+  ) => Promise<void>;
   onUpdateTransforms: (fieldId: string, transforms: ColumnTransform[]) => void;
   onSplitIntoColumns?: (
     sourceFieldId: string,
@@ -27,13 +40,19 @@ interface TransformPopoverProps {
 }
 
 type TransformType = ColumnTransform['type'];
-type PopoverTab = 'transform' | 'split-columns';
+type PopoverTab = 'transform' | 'split-columns' | 'ai-enrich';
 
 export const TransformPopover: React.FC<TransformPopoverProps> = ({
   field,
   anchorEl,
   sampleValue,
   baseUrl,
+  builtInAiAvailability = 'unavailable',
+  isBuiltInAiDownloading = false,
+  builtInAiProgress = null,
+  aiOutputLanguage = 'en',
+  onDownloadBuiltInAi,
+  onEnrichColumnWithAi,
   onUpdateTransforms,
   onSplitIntoColumns,
   onClose
@@ -54,11 +73,34 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
   const [suffix, setSuffix] = useState('');
   const [phoneCountry, setPhoneCountry] = useState('US');
   const [phoneFormat, setPhoneFormat] = useState<PhoneOutputFormat>('e164');
+  const [caseMode, setCaseMode] = useState<'lower' | 'upper' | 'title'>('title');
+  const [replaceSearch, setReplaceSearch] = useState('');
+  const [replaceWith, setReplaceWith] = useState('');
+  const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(false);
 
   // Split-into-columns state
   const [multiSep, setMultiSep] = useState(',');
   const [hideOriginal, setHideOriginal] = useState(false);
   const [splitNames, setSplitNames] = useState<string[]>([]);
+
+  // AI Enrich state
+  const [aiColumnName, setAiColumnName] = useState(`${field.name || field.id} (AI)`);
+  const [aiInstruction, setAiInstruction] = useState('');
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setAiColumnName(`${field.name || field.id} (AI)`);
+    setAiError(null);
+  }, [field.id, field.name]);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
 
   // Reset tab if user switches to a derived column that cannot be split again
   useEffect(() => {
@@ -125,8 +167,35 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
         return { type: 'resolve-url' };
       case 'affix':
         return { type: 'affix', prefix, suffix };
+      case 'case':
+        return { type: 'case', mode: caseMode };
+      case 'replace':
+        return replaceSearch
+          ? {
+              type: 'replace',
+              search: replaceSearch,
+              replacement: replaceWith,
+              caseSensitive: replaceCaseSensitive
+            }
+          : null;
     }
-  }, [decimals, group, kind, pattern, phoneCountry, phoneFormat, prefix, replacement, separator, splitIndex, suffix]);
+  }, [
+    caseMode,
+    decimals,
+    group,
+    kind,
+    pattern,
+    phoneCountry,
+    phoneFormat,
+    prefix,
+    replaceCaseSensitive,
+    replaceSearch,
+    replaceWith,
+    replacement,
+    separator,
+    splitIndex,
+    suffix
+  ]);
 
   const liveStepPreview = useMemo(() => {
     void parserTick;
@@ -153,6 +222,8 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
     onUpdateTransforms(field.id, appendColumnTransform(field, draftTransform));
     setPattern('');
     setReplacement('');
+    setReplaceSearch('');
+    setReplaceWith('');
   };
 
   const handleCreateSplitColumns = () => {
@@ -163,7 +234,34 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
     onClose();
   };
 
+  const handleRunAiEnrich = async () => {
+    if (!onEnrichColumnWithAi || !aiInstruction.trim() || aiRunning) return;
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setAiRunning(true);
+    setAiError(null);
+    setAiProgress({ completed: 0, total: 0 });
+    try {
+      await onEnrichColumnWithAi(
+        field.id,
+        aiColumnName.trim() || `${field.name || field.id} (AI)`,
+        aiInstruction.trim(),
+        (completed, total) => setAiProgress({ completed, total }),
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        onClose();
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      aiAbortRef.current = null;
+      setAiRunning(false);
+    }
+  };
+
   const canSplitIntoColumns = Boolean(onSplitIntoColumns && !field.derivedFrom);
+  const canAiEnrich = Boolean(onEnrichColumnWithAi);
 
   const popoverTitle = t('grid.transforms.title', { name: field.name || field.id });
 
@@ -179,7 +277,7 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
       className="transform-popover"
     >
 
-      {canSplitIntoColumns && (
+      {(canSplitIntoColumns || canAiEnrich) && (
         <div className="transform-tab-bar" role="tablist">
           <button
             type="button"
@@ -190,15 +288,28 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
           >
             {t('grid.transforms.tabClean')}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'split-columns'}
-            className={`transform-tab-btn${activeTab === 'split-columns' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('split-columns')}
-          >
-            {t('grid.transforms.tabSplitColumns')}
-          </button>
+          {canSplitIntoColumns && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'split-columns'}
+              className={`transform-tab-btn${activeTab === 'split-columns' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('split-columns')}
+            >
+              {t('grid.transforms.tabSplitColumns')}
+            </button>
+          )}
+          {canAiEnrich && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ai-enrich'}
+              className={`transform-tab-btn${activeTab === 'ai-enrich' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('ai-enrich')}
+            >
+              {t('grid.transforms.tabAiEnrich')}
+            </button>
+          )}
         </div>
       )}
 
@@ -250,6 +361,8 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
               <option value="regex-replace">{t('grid.transforms.types.regexReplace')}</option>
               <option value="resolve-url">{t('grid.transforms.types.resolveUrl')}</option>
               <option value="affix">{t('grid.transforms.types.affix')}</option>
+              <option value="case">{t('grid.transforms.types.case')}</option>
+              <option value="replace">{t('grid.transforms.types.replace')}</option>
             </select>
 
             {kind === 'phone' && (
@@ -362,6 +475,46 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
               </div>
             )}
 
+            {kind === 'case' && (
+              <select
+                className="select"
+                aria-label={t('grid.transforms.caseModeLabel')}
+                value={caseMode}
+                onChange={(e) => setCaseMode(e.target.value as 'lower' | 'upper' | 'title')}
+              >
+                <option value="title">{t('grid.transforms.caseModes.title')}</option>
+                <option value="lower">{t('grid.transforms.caseModes.lower')}</option>
+                <option value="upper">{t('grid.transforms.caseModes.upper')}</option>
+              </select>
+            )}
+
+            {kind === 'replace' && (
+              <div className="flex flex-col gap-1.5">
+                <div className="transform-inputs-row">
+                  <input
+                    className="input"
+                    placeholder={t('grid.transforms.searchPlaceholder')}
+                    value={replaceSearch}
+                    onChange={(e) => setReplaceSearch(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder={t('grid.transforms.replacementPlaceholder')}
+                    value={replaceWith}
+                    onChange={(e) => setReplaceWith(e.target.value)}
+                  />
+                </div>
+                <label className="setting-check">
+                  <input
+                    type="checkbox"
+                    checked={replaceCaseSensitive}
+                    onChange={(e) => setReplaceCaseSensitive(e.target.checked)}
+                  />
+                  <span>{t('grid.transforms.caseSensitive')}</span>
+                </label>
+              </div>
+            )}
+
             <div className="row-actions">
               <button type="button" className="btn btn-sm btn-primary" onClick={handleAdd}>
                 {t('grid.transforms.addStep')}
@@ -378,7 +531,7 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
             </div>
           </div>
         </>
-      ) : (
+      ) : activeTab === 'split-columns' ? (
         <div className="transform-add-form">
           <div className="transform-sub-field">
             <span className="muted small">{t('grid.transforms.splitDelimiterLabel')}</span>
@@ -449,6 +602,140 @@ export const TransformPopover: React.FC<TransformPopoverProps> = ({
               {t('grid.transforms.createSplitColumns', { count: splitNames.length })}
             </button>
           </div>
+        </div>
+      ) : (
+        <div className="transform-add-form flex flex-col gap-2.5">
+          {builtInAiAvailability !== 'available' ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-muted)] p-2.5 text-xs">
+              <span className="text-[var(--muted)]">
+                {t('settings.aiStatusPrefix')}{' '}
+                <strong className="text-[var(--text)]">
+                  {t(`settings.builtInAiStatus.${builtInAiAvailability}`)}
+                </strong>
+              </span>
+              {(builtInAiAvailability === 'downloadable' || isBuiltInAiDownloading) && onDownloadBuiltInAi && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary self-start"
+                  disabled={isBuiltInAiDownloading}
+                  onClick={onDownloadBuiltInAi}
+                >
+                  {isBuiltInAiDownloading
+                    ? t('settings.downloadingAiModel', { percent: builtInAiProgress ?? 0 })
+                    : t('settings.downloadAiModel')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    {
+                      key: 'summarize',
+                      suffix: 'Summary',
+                      prompt: 'Summarize this text in 1 concise sentence.'
+                    },
+                    {
+                      key: 'categorize',
+                      suffix: 'Category',
+                      prompt: 'Classify this item into a single short 1-3 word category label.'
+                    },
+                    {
+                      key: 'extractEntity',
+                      suffix: 'Entity',
+                      prompt: 'Extract the primary brand, company, or person name from this text.'
+                    },
+                    {
+                      key: 'translate',
+                      suffix: `Translated (${aiOutputLanguage.toUpperCase()})`,
+                      prompt: `Translate this text accurately into language "${aiOutputLanguage}".`
+                    },
+                    {
+                      key: 'normalize',
+                      suffix: 'Normalized',
+                      prompt: 'Clean and standardize this text into a neat, uniform format.'
+                    }
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    disabled={aiRunning}
+                    onClick={() => {
+                      setAiInstruction(preset.prompt);
+                      setAiColumnName(`${field.name || field.id} ${preset.suffix}`);
+                    }}
+                  >
+                    {t(`grid.transforms.aiPresets.${preset.key}`)}
+                  </button>
+                ))}
+              </div>
+
+              <label className="transform-sub-field">
+                <span className="muted small">{t('grid.transforms.aiNewColumnLabel')}</span>
+                <input
+                  type="text"
+                  className="input"
+                  disabled={aiRunning}
+                  value={aiColumnName}
+                  onChange={(e) => setAiColumnName(e.target.value)}
+                />
+              </label>
+
+              <label className="transform-sub-field">
+                <span className="muted small">{t('grid.transforms.aiInstructionLabel')}</span>
+                <textarea
+                  rows={3}
+                  className="input min-h-[68px] resize-y py-1.5"
+                  disabled={aiRunning}
+                  placeholder={t('grid.transforms.aiInstructionPlaceholder')}
+                  value={aiInstruction}
+                  onChange={(e) => setAiInstruction(e.target.value)}
+                />
+              </label>
+
+              {aiProgress && aiProgress.total > 0 && (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-[var(--muted)] tabular-nums">
+                    {t('grid.transforms.aiProgress', {
+                      completed: aiProgress.completed,
+                      total: aiProgress.total
+                    })}
+                  </span>
+                  <div className="h-1.5 w-full overflow-hidden rounded bg-[var(--panel-muted)]">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all"
+                      style={{ width: `${Math.round((aiProgress.completed / aiProgress.total) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {aiError && <p className="m-0 text-xs text-[var(--danger)]">{aiError}</p>}
+
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!aiInstruction.trim() || aiRunning}
+                  onClick={() => void handleRunAiEnrich()}
+                >
+                  {aiRunning ? t('grid.transforms.aiRunning') : t('grid.transforms.aiRunBtn')}
+                </button>
+                {aiRunning && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => aiAbortRef.current?.abort()}
+                  >
+                    {t('settings.cancel')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </PopupPanel>

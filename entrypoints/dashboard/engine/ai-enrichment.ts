@@ -22,7 +22,16 @@ export async function enrichDetailRowWithAiIfNeeded(
   });
   if (missingFields.length === 0) return row;
 
-  const filled = await extractMissingFieldsWithBuiltInAi(compactText, missingFields, pageUrl, timeoutMs);
+  const filled = await extractMissingFieldsWithBuiltInAi(
+    compactText,
+    missingFields,
+    pageUrl,
+    timeoutMs,
+    {
+      inputLanguage: settings.aiInputLanguage,
+      outputLanguage: settings.aiOutputLanguage
+    }
+  );
   if (Object.keys(filled).length === 0) return row;
 
   return { ...row, ...filled };

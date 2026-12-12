@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { enrichColumnValuesWithBuiltInAi } from '../../../core/built-in-ai';
 import { filterPromptableFrames } from '../../../core/frame-filter';
+import { extractRowsFromApiPayload } from '../../../core/json-api';
 import { DEFAULT_ROW_CLEANING } from '../../../core/row-cleaning';
 import { generateSmartSessionName } from '../../../core/session-name';
 import {
@@ -9,22 +11,31 @@ import {
   isRecoveryPausedSession,
   sessionMatchesPreview
 } from '../../../core/session-state';
+import { resolveFieldValue } from '../../../core/transforms';
 import { buildSiteAccessState, toOriginPattern } from '../../../shared/permissions';
 import type {
   DashboardAutoInspectResponse,
   DashboardGetActiveTabResponse,
+  DashboardGetCapturedApisResponse,
+  DashboardGetDraftResponse,
   DashboardGetSettingsResponse,
   DashboardPickActionResponse,
+  DashboardPickListColumnResponse,
   DashboardPickNextResponse,
   DashboardPreviewSelectionResponse,
+  DashboardReplayApiFetchResponse,
   DashboardSaveDraftResponse,
+  DashboardSetApiCaptureResponse,
   DashboardStartPickerResponse,
   FrameInfo
 } from '../../../shared/protocol';
 import type {
+  CapturedApiEndpoint,
   ConnectionStatus,
   DatasetExportFormat,
   ElementDna,
+  FieldDef,
+  GridPageSize,
   PreExtractAction,
   RowCleaningConfig,
   ScrapedRow,
@@ -32,29 +43,38 @@ import type {
   SessionDraft,
   SessionState,
   SiteRecipe,
+  StoredRow,
   TargetTab
 } from '../../../shared/types';
 import {
   clearAllData,
   deleteSession,
   deleteSessionRowsByFingerprints,
-  getSessionRows,
+  getAllSessionRows,
+  getSessionRowsPage,
+  putRows,
   putSession
 } from '../../../storage/db';
 import {
   clearAllOpfsExports,
   copyDataToClipboard,
+  copyMarkdownTableToClipboard,
   copySelectedRowsToClipboard,
   deleteSessionOpfsExports,
   downloadLogsForSession,
   exportCsvData,
+  exportJsonArrayData,
   exportJsonlData,
+  exportMediaZipData,
   exportSavedSession,
   exportSelectedRowsCsv,
   exportXlsxData,
+  sendWebhookBatchData,
   type ExportContext,
   type ExportRunOptions,
-  type OpfsExportTracker
+  type MediaZipExportOptions,
+  type OpfsExportTracker,
+  type WebhookExportOptions
 } from '../engine/exporters';
 import { createEngineLogger } from '../engine/logging';
 import { extractCurrentPage } from '../engine/runner';
@@ -91,16 +111,24 @@ export function useScraperEngine() {
   const [activeSession, setActiveSession] = useState<SessionState | null>(null);
   const [viewingSavedSessionId, setViewingSavedSessionId] = useState<string | null>(null);
   const [sessionRows, setSessionRows] = useState<ScrapedRow[]>([]);
+  const [sessionRowEntries, setSessionRowEntries] = useState<StoredRow[]>([]);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [isLoadingPage, setIsLoadingPage] = useState<boolean>(false);
   const [rowCleaning, setRowCleaning] = useState<RowCleaningConfig>(DEFAULT_ROW_CLEANING);
   const [runMessageSpec, setRunMessageSpec] = useState<LabelSpec>(() => ({
     render: (tr) => tr('messages.inspectingPage')
   }));
   const [draftStatusSpec, setDraftStatusSpec] = useState<LabelSpec>(() => ({ render: () => '' }));
+  const [savedDraft, setSavedDraft] = useState<SessionDraft | null>(null);
+  const [apiCaptureEnabled, setApiCaptureEnabled] = useState<boolean>(false);
+  const [capturedApis, setCapturedApis] = useState<CapturedApiEndpoint[]>([]);
   const [settings, setSettings] = useState<AdvancedSettings>(DEFAULT_SETTINGS);
 
   const activeTabRef = useRef<TargetTab | null>(null);
   const activeSessionRef = useRef<SessionState | null>(null);
   const viewingSavedSessionIdRef = useRef<string | null>(null);
+  const sessionRowEntriesRef = useRef<StoredRow[]>([]);
+  const currentPageRef = useRef<number>(1);
   const rowCleaningRef = useRef<RowCleaningConfig>(DEFAULT_ROW_CLEANING);
   const settingsRef = useRef<AdvancedSettings>(DEFAULT_SETTINGS);
   const nextDnaRef = useRef<ElementDna | undefined>(undefined);
@@ -110,6 +138,8 @@ export function useScraperEngine() {
   activeTabRef.current = activeTab;
   activeSessionRef.current = activeSession;
   viewingSavedSessionIdRef.current = viewingSavedSessionId;
+  sessionRowEntriesRef.current = sessionRowEntries;
+  currentPageRef.current = currentPage;
   rowCleaningRef.current = rowCleaning;
   settingsRef.current = settings;
 
@@ -179,7 +209,11 @@ export function useScraperEngine() {
   }, []);
 
   const frameInspector = useFrameInspection();
-  const builtInAi = useBuiltInAi(true);
+  const builtInAi = useBuiltInAi(
+    true,
+    extConfig.extensionSettings.aiInputLanguage ?? 'en',
+    extConfig.extensionSettings.aiOutputLanguage ?? 'en'
+  );
 
   const logger = useMemo(
     () => createEngineLogger(() => extConfig.extensionSettingsRef.current),
@@ -505,6 +539,8 @@ export function useScraperEngine() {
     pickedDetailTabUrlRef,
     setActiveSession,
     setSessionRows,
+    setSessionRowEntries,
+    setCurrentPage,
     setDraftFields: drafts.setDraftFields,
     setOriginalFields: drafts.setOriginalFields,
     setDetailFields: drafts.setDetailFields,
@@ -552,11 +588,56 @@ export function useScraperEngine() {
     setViewingSavedSessionId(null);
     activeSessionRef.current = null;
     setActiveSession(null);
+    setSessionRowEntries([]);
     setSessionRows([]);
+    setCurrentPage(1);
     runner.setRecovery(null);
     await extConfig.refreshStorageSummary();
     setRunMessage((tr) => tr('messages.historyCleared'));
   }, [extConfig, runner, setRunMessage]);
+
+  const pageSize: GridPageSize = extConfig.extensionSettings.gridPageSize ?? 500;
+
+  const loadSessionPage = useCallback(
+    async (sessionId: string, page: number, size: number) => {
+      setIsLoadingPage(true);
+      try {
+        const stored = await getSessionRowsPage(sessionId, page, size);
+        currentPageRef.current = page;
+        setCurrentPage(page);
+        sessionRowEntriesRef.current = stored;
+        setSessionRowEntries(stored);
+        setSessionRows(stored.map((r) => r.data));
+      } finally {
+        setIsLoadingPage(false);
+      }
+    },
+    []
+  );
+
+  const goToPage = useCallback(
+    async (page: number) => {
+      if (runner.runLoopRef.current) return;
+      const session = activeSessionRef.current;
+      if (!session) return;
+      const size = extConfig.extensionSettingsRef.current.gridPageSize ?? 500;
+      const totalPages = Math.max(1, Math.ceil(session.totals.rowsSaved / size));
+      const clamped = Math.max(1, Math.min(totalPages, Math.floor(page)));
+      await loadSessionPage(session.id, clamped, size);
+    },
+    [extConfig.extensionSettingsRef, loadSessionPage, runner.runLoopRef]
+  );
+
+  const changePageSize = useCallback(
+    async (nextSize: GridPageSize) => {
+      extConfig.updateExtensionSettings({ gridPageSize: nextSize });
+      const session = activeSessionRef.current;
+      if (session && !runner.runLoopRef.current) {
+        await loadSessionPage(session.id, 1, nextSize);
+      }
+    },
+    [extConfig, loadSessionPage, runner.runLoopRef]
+  );
 
   const downloadSavedSession = useCallback(
     async (session: SessionState, format: DatasetExportFormat = 'csv') => {
@@ -568,11 +649,16 @@ export function useScraperEngine() {
   const openSavedSession = useCallback(
     async (session: SessionState) => {
       if (runner.runLoopRef.current) return;
-      const stored = await getSessionRows(session.id, 500);
+      const size = extConfig.extensionSettingsRef.current.gridPageSize ?? 500;
+      const stored = await getSessionRowsPage(session.id, 1, size);
       viewingSavedSessionIdRef.current = session.id;
       setViewingSavedSessionId(session.id);
       activeSessionRef.current = session;
       setActiveSession(session);
+      currentPageRef.current = 1;
+      setCurrentPage(1);
+      sessionRowEntriesRef.current = stored;
+      setSessionRowEntries(stored);
       setSessionRows(stored.map((r) => r.data));
 
       const restoredFields = session.config.fields.map((f) => ({ ...f }));
@@ -602,7 +688,7 @@ export function useScraperEngine() {
         })
       );
     },
-    [drafts, resetRowCleaning, runner.runLoopRef, setRunMessage]
+    [drafts, extConfig.extensionSettingsRef, resetRowCleaning, runner.runLoopRef, setRunMessage]
   );
 
   const closeSavedSessionView = useCallback(async () => {
@@ -612,7 +698,9 @@ export function useScraperEngine() {
     if (activeSessionRef.current && !sessionMatchesPreview(activeSessionRef.current, drafts.currentPreviewRef.current)) {
       activeSessionRef.current = null;
       setActiveSession(null);
+      setSessionRowEntries([]);
       setSessionRows([]);
+      setCurrentPage(1);
     }
     await refreshActiveTab(true);
   }, [drafts.currentPreviewRef, refreshActiveTab, resetRowCleaning]);
@@ -803,13 +891,32 @@ export function useScraperEngine() {
       await extConfig.refreshGrantedOrigins();
       const preview = await refreshActiveTab();
       await runner.restorePausedSessionIfMatching(preview);
+      try {
+        const draftRes = (await browser.runtime.sendMessage({
+          type: 'DASHBOARD_GET_DRAFT'
+        })) as DashboardGetDraftResponse;
+        if (draftRes?.ok && draftRes.value.draft) {
+          setSavedDraft(draftRes.value.draft);
+        }
+      } catch {
+        // ignore draft fetch error
+      }
       await extConfig.refreshStorageSummary();
       await extConfig.refreshIncognitoAccess();
     })();
 
     const onMessage = (msg: unknown) => {
-      if (msg && typeof msg === 'object' && (msg as { type?: string }).type === 'DASHBOARD_REFRESH_REQUEST') {
+      if (!msg || typeof msg !== 'object') return;
+      const m = msg as { type?: string; tabId?: number; endpoints?: CapturedApiEndpoint[] };
+      if (m.type === 'DASHBOARD_REFRESH_REQUEST') {
         if (!runner.runLoopRef.current) void refreshActiveTab();
+      } else if (
+        m.type === 'DASHBOARD_API_CAPTURED_UPDATE' &&
+        typeof m.tabId === 'number' &&
+        m.tabId === activeTabRef.current?.id &&
+        Array.isArray(m.endpoints)
+      ) {
+        setCapturedApis(m.endpoints);
       }
     };
     const onPermissionsChanged = () => {
@@ -839,6 +946,7 @@ export function useScraperEngine() {
       getSettings: () => settingsRef.current,
       getExtensionSettings: () => extConfig.extensionSettingsRef.current,
       getRowCleaning: () => rowCleaningRef.current,
+      getLoadedPageSize: () => extConfig.extensionSettingsRef.current.gridPageSize ?? 500,
       opfsTracker: opfsTrackerRef.current,
       sessionMatchesCurrent: sessionMatchesPreview,
       isRecoveryPaused: isRecoveryPausedSession,
@@ -965,6 +1073,35 @@ export function useScraperEngine() {
       const ok = await extConfig.ensureOriginsOnGesture([tab.url]);
       if (!ok) return;
     }
+    if (preview.sourceKind === 'api-json' && preview.apiReplay) {
+      const apiRes = (await browser.runtime.sendMessage({
+        type: 'DASHBOARD_REPLAY_API_FETCH',
+        tabId: tab.id,
+        url: preview.apiReplay.endpointUrl,
+        method: preview.apiReplay.method || 'GET'
+      })) as DashboardReplayApiFetchResponse;
+      if (!apiRes.ok) {
+        setRunMessage((tr) => tr('messages.previewRefreshFailed', { error: apiRes.error }));
+        return;
+      }
+      const rows = extractRowsFromApiPayload(
+        apiRes.value.payload,
+        preview.apiReplay.arrayPath,
+        drafts.draftFieldsRef.current
+      );
+      const refreshed: SelectionPreview = {
+        ...preview,
+        itemCount: rows.length,
+        rows: rows.slice(0, extConfig.extensionSettingsRef.current.maxPreviewRows),
+        fields: drafts.draftFieldsRef.current
+      };
+      drafts.currentPreviewRef.current = refreshed;
+      drafts.setCurrentPreview(refreshed);
+      setRunMessage((tr) =>
+        tr('messages.previewRefreshed', { items: tr('units.item', { count: refreshed.itemCount }) })
+      );
+      return;
+    }
     const response = (await browser.runtime.sendMessage({
       type: 'DASHBOARD_PREVIEW_SELECTION',
       tabId: tab.id,
@@ -1001,6 +1138,47 @@ export function useScraperEngine() {
     );
   }, [drafts, extConfig, setRunMessage]);
 
+  const pickListColumn = useCallback(async () => {
+    if (runner.runLoopRef.current) return;
+    const preview = drafts.currentPreviewRef.current;
+    if (!preview || preview.sourceKind === 'embedded-json' || preview.sourceKind === 'api-json') {
+      setRunMessage((tr) => tr('messages.selectTableBeforeAdd'));
+      return;
+    }
+    if (extConfig.siteAccessRef.current.needsGrant && activeTabRef.current?.url) {
+      const ok = await extConfig.ensureOriginsOnGesture([activeTabRef.current.url]);
+      if (!ok) return;
+    }
+    if (!activeTabRef.current) await refreshActiveTab();
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    setConn('connecting', (tr) => tr('connection.picking'));
+    setRunMessage((tr) => tr('messages.pickingListColumn'));
+    const response = (await browser.runtime.sendMessage({
+      type: 'DASHBOARD_PICK_LIST_COLUMN',
+      tabId: tab.id,
+      frameId: preview.frameId,
+      itemSelector: preview.itemSelector,
+      itemDna: preview.itemDna,
+      existingFields: drafts.draftFieldsRef.current
+    })) as DashboardPickListColumnResponse;
+    if (!response.ok) {
+      if (extConfig.handlePermissionRequiredError(response.error, tab.url)) return;
+      setConn('connected', (tr) => tr('connection.ready'));
+      setRunMessage(response.error);
+      return;
+    }
+    setConn('connected', (tr) => tr('connection.ready'));
+    const added = drafts.addPickedListField(response.value.field);
+    await refreshPreview();
+    setRunMessage((tr) =>
+      tr('messages.listColumnPicked', {
+        name: added.name,
+        value: response.value.sampleValue.slice(0, 60) || '-'
+      })
+    );
+  }, [drafts, extConfig, refreshActiveTab, refreshPreview, runner.runLoopRef, setConn, setRunMessage]);
+
   const saveDraft = useCallback(async () => {
     const preview = drafts.currentPreviewRef.current;
     if (!preview) {
@@ -1029,8 +1207,54 @@ export function useScraperEngine() {
       setDraftStatus((tr) => tr('messages.draftSaveFailed', { error: response.error }));
       return;
     }
+    setSavedDraft(draft);
     setDraftStatus((tr) => tr('messages.draftSavedAt', { time: new Date().toLocaleTimeString(i18nInstance.language) }));
   }, [drafts.currentPreviewRef, drafts.draftFieldsRef, setDraftStatus]);
+
+  const dismissSavedDraft = useCallback(async () => {
+    setSavedDraft(null);
+    await browser.runtime.sendMessage({ type: 'DASHBOARD_CLEAR_DRAFT' }).catch(() => {});
+  }, []);
+
+  const restoreSavedDraft = useCallback(async () => {
+    if (!savedDraft || runner.runLoopRef.current) return;
+    viewingSavedSessionIdRef.current = null;
+    setViewingSavedSessionId(null);
+    if (activeSessionRef.current && activeSessionRef.current.status !== 'running') {
+      activeSessionRef.current = null;
+      setActiveSession(null);
+      setSessionRows([]);
+    }
+    const restoredFields = savedDraft.fields.map((f) => ({ ...f }));
+    const restoredPreview: SelectionPreview = {
+      itemSelector: savedDraft.itemSelector,
+      itemDna: savedDraft.itemDna,
+      itemCount: savedDraft.previewRows.length,
+      fields: restoredFields,
+      rows: savedDraft.previewRows,
+      pageUrl: savedDraft.sourceUrl,
+      pageTitle: savedDraft.pageTitle,
+      frameId: savedDraft.frameId,
+      frameUrl: savedDraft.frameUrl
+    };
+    drafts.setDetectedCandidates([restoredPreview]);
+    drafts.setCandidateIndex(0);
+    drafts.currentPreviewRef.current = restoredPreview;
+    drafts.setCurrentPreview(restoredPreview);
+    drafts.draftFieldsRef.current = restoredFields;
+    drafts.setDraftFields(restoredFields);
+    drafts.setOriginalFields(restoredFields.map((f) => ({ ...f })));
+    drafts.setColumnsRevision((r) => r + 1);
+    updateSettings({
+      dedupeKeyFieldId: savedDraft.dedupeKeyFieldId ?? ''
+    });
+    setSavedDraft(null);
+    await browser.runtime.sendMessage({ type: 'DASHBOARD_CLEAR_DRAFT' }).catch(() => {});
+    setConn('connected', (tr) => tr('connection.ready'));
+    setRunMessage((tr) =>
+      tr('messages.draftRestored', { title: savedDraft.pageTitle || savedDraft.sourceUrl })
+    );
+  }, [drafts, runner.runLoopRef, savedDraft, setConn, setRunMessage, updateSettings]);
 
   const pickPreAction = useCallback(
     async (actionType: 'click' | 'dismiss') => {
@@ -1101,6 +1325,100 @@ export function useScraperEngine() {
     await autoInspectTab(tab, 0);
   }, [autoInspectTab, frameInspector, runner.runLoopRef]);
 
+  const syncCapturedApisForActiveTab = useCallback(async (tabId: number) => {
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'DASHBOARD_GET_CAPTURED_APIS',
+        tabId
+      })) as DashboardGetCapturedApisResponse;
+      if (res?.ok) {
+        setApiCaptureEnabled(res.value.enabled);
+        setCapturedApis(res.value.endpoints);
+      }
+    } catch {
+      // ignore sync errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeTab?.id) {
+      setApiCaptureEnabled(false);
+      setCapturedApis([]);
+      return;
+    }
+    void syncCapturedApisForActiveTab(activeTab.id);
+  }, [activeTab?.id, syncCapturedApisForActiveTab]);
+
+  const toggleApiCapture = useCallback(async () => {
+    if (runner.runLoopRef.current) return;
+    if (!activeTabRef.current) await refreshActiveTab();
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    if (extConfig.siteAccessRef.current.needsGrant && tab.url) {
+      const ok = await extConfig.ensureOriginsOnGesture([tab.url]);
+      if (!ok) return;
+    }
+    const nextEnabled = !apiCaptureEnabled;
+    const res = (await browser.runtime.sendMessage({
+      type: 'DASHBOARD_SET_API_CAPTURE',
+      tabId: tab.id,
+      enabled: nextEnabled
+    })) as DashboardSetApiCaptureResponse;
+    if (!res.ok) {
+      if (extConfig.handlePermissionRequiredError(res.error, tab.url)) return;
+      setRunMessage(res.error);
+      return;
+    }
+    setApiCaptureEnabled(res.value.enabled);
+    setRunMessage((tr) =>
+      tr(res.value.enabled ? 'messages.apiCaptureStarted' : 'messages.apiCaptureStopped')
+    );
+  }, [apiCaptureEnabled, extConfig, refreshActiveTab, runner.runLoopRef, setRunMessage]);
+
+  const clearCapturedApis = useCallback(async () => {
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    await browser.runtime.sendMessage({ type: 'DASHBOARD_CLEAR_CAPTURED_APIS', tabId: tab.id }).catch(() => {});
+    setCapturedApis([]);
+  }, []);
+
+  const selectCapturedApi = useCallback(
+    (endpoint: CapturedApiEndpoint) => {
+      if (runner.runLoopRef.current) return;
+      viewingSavedSessionIdRef.current = null;
+      setViewingSavedSessionId(null);
+      if (activeSessionRef.current && activeSessionRef.current.status !== 'running') {
+        activeSessionRef.current = null;
+        setActiveSession(null);
+        setSessionRowEntries([]);
+        setSessionRows([]);
+        setCurrentPage(1);
+      }
+      drafts.setDetectedCandidates((prev) => {
+        const filtered = prev.filter((c) => c.itemSelector !== endpoint.preview.itemSelector || c.sourceDetail !== endpoint.preview.sourceDetail);
+        return [endpoint.preview, ...filtered];
+      });
+      drafts.setCandidateIndex(0);
+      drafts.applyPreview(endpoint.preview);
+      setSettings((prev) => {
+        const next: AdvancedSettings = {
+          ...prev,
+          urlTemplate: endpoint.url
+        };
+        settingsRef.current = next;
+        return next;
+      });
+      setConn('connected', (tr) => tr('connection.ready'));
+      setRunMessage((tr) =>
+        tr('messages.apiEndpointSelected', {
+          rows: tr('units.row', { count: endpoint.itemCount }),
+          columns: tr('units.column', { count: endpoint.preview.fields.length })
+        })
+      );
+    },
+    [drafts, runner.runLoopRef, setConn, setRunMessage]
+  );
+
   const connectionLabel = useMemo(() => connectionSpec.render(t), [connectionSpec, i18n.language, t]);
   const runMessage = useMemo(() => runMessageSpec.render(t), [runMessageSpec, i18n.language, t]);
   const draftStatus = useMemo(() => draftStatusSpec.render(t), [draftStatusSpec, i18n.language, t]);
@@ -1135,7 +1453,8 @@ export function useScraperEngine() {
       drafts.detailPreviewByUrl,
       drafts.detailFields,
       effectiveDetailUrlFieldId,
-      baseUrl
+      baseUrl,
+      drafts.draftFields
     );
   }, [
     activeSession?.config.startUrl,
@@ -1143,6 +1462,7 @@ export function useScraperEngine() {
     drafts.currentPreview?.pageUrl,
     drafts.detailFields,
     drafts.detailPreviewByUrl,
+    drafts.draftFields,
     effectiveDetailUrlFieldId,
     settings.scrapeMode
   ]);
@@ -1153,8 +1473,135 @@ export function useScraperEngine() {
 
   const exportCsv = useCallback((opts?: ExportRunOptions) => exportCsvData(exportContext, opts), [exportContext]);
   const exportJsonl = useCallback((opts?: ExportRunOptions) => exportJsonlData(exportContext, opts), [exportContext]);
+  const exportJson = useCallback((opts?: ExportRunOptions) => exportJsonArrayData(exportContext, opts), [exportContext]);
   const exportXlsx = useCallback((opts?: ExportRunOptions) => exportXlsxData(exportContext, opts), [exportContext]);
   const copyAll = useCallback((opts?: ExportRunOptions) => copyDataToClipboard(exportContext, opts), [exportContext]);
+  const copyMarkdown = useCallback(
+    (opts?: ExportRunOptions) => copyMarkdownTableToClipboard(exportContext, opts),
+    [exportContext]
+  );
+  const exportMediaZip = useCallback(
+    (opts: MediaZipExportOptions) => exportMediaZipData(exportContext, opts),
+    [exportContext]
+  );
+  const sendWebhook = useCallback(
+    (opts: WebhookExportOptions) => sendWebhookBatchData(exportContext, opts),
+    [exportContext]
+  );
+
+  const enrichColumnWithAi = useCallback(
+    async (
+      sourceFieldId: string,
+      newColumnName: string,
+      instruction: string,
+      onProgress: (completed: number, total: number) => void,
+      signal: AbortSignal
+    ) => {
+      if (runner.isRunning) return;
+      const sourceField = displayFields.find((f) => f.id === sourceFieldId);
+      if (!sourceField) return;
+
+      const trimmedName = newColumnName.trim() || `${sourceField.name || sourceField.id} (AI)`;
+      const newField: FieldDef = {
+        id: `ai_${Date.now().toString(36)}`,
+        name: trimmedName,
+        kind: 'text',
+        selector: '',
+        source: 'ai-fallback'
+      };
+      const inputLanguage = extConfig.extensionSettingsRef.current.aiInputLanguage ?? 'en';
+      const outputLanguage = extConfig.extensionSettingsRef.current.aiOutputLanguage ?? 'en';
+
+      if (showingCollected && activeSessionRef.current) {
+        const session = activeSessionRef.current;
+        const allRows = await getAllSessionRows(session.id);
+        allRows.sort((a, b) => {
+          if (a.pageIndex !== b.pageIndex) return a.pageIndex - b.pageIndex;
+          if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+          return a.fingerprint.localeCompare(b.fingerprint);
+        });
+        const values = allRows.map((r) => resolveFieldValue(r.data, sourceField, displayFields, r.sourceUrl));
+        const enriched = await enrichColumnValuesWithBuiltInAi(values, instruction, {
+          inputLanguage,
+          outputLanguage,
+          onProgress,
+          signal
+        });
+        if (signal.aborted) return;
+
+        const updatedRows: StoredRow[] = allRows.map((row, i) => ({
+          ...row,
+          data: {
+            ...row.data,
+            [newField.id]: enriched[i] ?? ''
+          }
+        }));
+        await putRows(updatedRows);
+
+        const nextDraftFields = [...drafts.draftFieldsRef.current, newField];
+        drafts.draftFieldsRef.current = nextDraftFields;
+        drafts.setDraftFields(nextDraftFields);
+        const updatedSession: SessionState = {
+          ...session,
+          config: {
+            ...session.config,
+            fields: [...session.config.fields, newField]
+          },
+          updatedAt: nowIso()
+        };
+        activeSessionRef.current = updatedSession;
+        setActiveSession(updatedSession);
+        await putSession(updatedSession);
+        opfsTrackerRef.current.signature = null;
+        drafts.setColumnsRevision((r) => r + 1);
+        const size = extConfig.extensionSettingsRef.current.gridPageSize ?? 500;
+        await loadSessionPage(session.id, currentPageRef.current, size);
+        setRunMessage((tr) =>
+          tr('messages.aiEnrichedColumn', {
+            name: newField.name,
+            rows: tr('units.row', { count: updatedRows.length })
+          })
+        );
+        return;
+      }
+
+      const preview = drafts.currentPreviewRef.current;
+      if (!preview) return;
+      const baseUrl = preview.pageUrl;
+      const values = preview.rows.map((row) => resolveFieldValue(row, sourceField, displayFields, baseUrl));
+      const enriched = await enrichColumnValuesWithBuiltInAi(values, instruction, {
+        inputLanguage,
+        outputLanguage,
+        onProgress,
+        signal
+      });
+      if (signal.aborted) return;
+
+      const updatedPreviewRows = preview.rows.map((row, i) => ({
+        ...row,
+        [newField.id]: enriched[i] ?? ''
+      }));
+      const nextDraftFields = [...drafts.draftFieldsRef.current, newField];
+      const updatedPreview: SelectionPreview = {
+        ...preview,
+        fields: nextDraftFields,
+        rows: updatedPreviewRows
+      };
+      drafts.draftFieldsRef.current = nextDraftFields;
+      drafts.setDraftFields(nextDraftFields);
+      drafts.currentPreviewRef.current = updatedPreview;
+      drafts.setCurrentPreview(updatedPreview);
+      drafts.setColumnsRevision((r) => r + 1);
+      setRunMessage((tr) =>
+        tr('messages.aiEnrichedColumn', {
+          name: newField.name,
+          rows: tr('units.row', { count: updatedPreviewRows.length })
+        })
+      );
+    },
+    [displayFields, drafts, extConfig.extensionSettingsRef, loadSessionPage, runner.isRunning, setRunMessage, showingCollected]
+  );
+
   const downloadLogs = useCallback(
     () => downloadLogsForSession(activeSessionRef.current, setRunMessage, i18nInstance.t.bind(i18nInstance)),
     [setRunMessage]
@@ -1193,26 +1640,39 @@ export function useScraperEngine() {
 
       if (showingCollected && activeSessionRef.current) {
         const session = activeSessionRef.current;
-        const stored = await getSessionRows(session.id, 500);
+        const size = extConfig.extensionSettingsRef.current.gridPageSize ?? 500;
+        const page = currentPageRef.current;
+        const stored =
+          sessionRowEntriesRef.current.length > 0
+            ? sessionRowEntriesRef.current
+            : await getSessionRowsPage(session.id, page, size);
         const fingerprintsToDelete = stored.filter((_, idx) => indexSet.has(idx)).map((r) => r.fingerprint);
 
         if (fingerprintsToDelete.length > 0) {
-          await deleteSessionRowsByFingerprints(session.id, fingerprintsToDelete);
+          const { deletedCount, deletedBytes } = await deleteSessionRowsByFingerprints(
+            session.id,
+            fingerprintsToDelete
+          );
+          const removed = deletedCount || fingerprintsToDelete.length;
           opfsTrackerRef.current.signature = null;
+          const nextRowsSaved = Math.max(0, session.totals.rowsSaved - removed);
           const updatedSession: SessionState = {
             ...session,
-            totals: { ...session.totals, rowsSaved: Math.max(0, session.totals.rowsSaved - fingerprintsToDelete.length) },
+            totals: { ...session.totals, rowsSaved: nextRowsSaved },
+            estimatedBytes:
+              typeof session.estimatedBytes === 'number'
+                ? Math.max(0, session.estimatedBytes - deletedBytes)
+                : session.estimatedBytes,
             updatedAt: nowIso()
           };
           activeSessionRef.current = updatedSession;
           setActiveSession(updatedSession);
           await putSession(updatedSession);
-          const remaining = await getSessionRows(session.id, 500);
-          setSessionRows(remaining.map((r) => r.data));
+          const maxPage = Math.max(1, Math.ceil(nextRowsSaved / size));
+          const targetPage = Math.min(page, maxPage);
+          await loadSessionPage(session.id, targetPage, size);
           await extConfig.refreshStorageSummary();
-          setRunMessage((tr) =>
-            tr('messages.deletedRows', { rows: tr('units.row', { count: fingerprintsToDelete.length }) })
-          );
+          setRunMessage((tr) => tr('messages.deletedRows', { rows: tr('units.row', { count: removed }) }));
         }
         return;
       }
@@ -1231,7 +1691,7 @@ export function useScraperEngine() {
       drafts.setCurrentPreview(updatedPreview);
       setRunMessage((tr) => tr('messages.deletedRows', { rows: tr('units.row', { count: removedCount }) }));
     },
-    [drafts, extConfig, runner.isRunning, setRunMessage, showingCollected]
+    [drafts, extConfig, loadSessionPage, runner.isRunning, setRunMessage, showingCollected]
   );
 
   return {
@@ -1275,6 +1735,11 @@ export function useScraperEngine() {
     displayRows,
     totalCount,
     showingCollected,
+    currentPage,
+    pageSize,
+    isLoadingPage,
+    goToPage,
+    changePageSize,
     viewingSavedSession,
     viewingSavedSessionId,
     rowCleaning,
@@ -1316,9 +1781,13 @@ export function useScraperEngine() {
     toggleTheme: extConfig.toggleTheme,
     tryAnotherTable,
     startPicker,
+    pickListColumn,
     pickNextButton,
     renameField: drafts.renameField,
     updateField: drafts.updateField,
+    toggleFieldHidden: drafts.toggleFieldHidden,
+    showAllFields: drafts.showAllFields,
+    reorderField: drafts.reorderField,
     updateFieldTransforms: drafts.updateFieldTransforms,
     splitFieldIntoColumns: drafts.splitFieldIntoColumns,
     removeField: drafts.removeField,
@@ -1326,6 +1795,14 @@ export function useScraperEngine() {
     resetColumns: drafts.resetColumns,
     refreshPreview,
     saveDraft,
+    savedDraft,
+    restoreSavedDraft,
+    dismissSavedDraft,
+    apiCaptureEnabled,
+    capturedApis,
+    toggleApiCapture,
+    clearCapturedApis,
+    selectCapturedApi,
     sampleDetailFields: detailDiscovery.sampleDetailFields,
     pickDetailField: detailDiscovery.pickDetailField,
     updateDetailField: drafts.updateDetailField,
@@ -1351,7 +1828,12 @@ export function useScraperEngine() {
     exportCsv,
     exportXlsx,
     exportJsonl,
+    exportJson,
     copyAll,
+    copyMarkdown,
+    exportMediaZip,
+    sendWebhook,
+    enrichColumnWithAi,
     exportSelectedRows,
     copySelectedRows,
     deleteSelectedRows,

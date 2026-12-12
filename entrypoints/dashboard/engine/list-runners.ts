@@ -64,7 +64,9 @@ export async function runUrlRange(
     const now = Date.now();
     if (!force && concurrency > 1 && now - lastUiRefreshAt < 180) return;
     lastUiRefreshAt = now;
-    const stored = await getSessionRows(session.id, 500);
+    const pageSize = ctx.getExtensionSettings().gridPageSize ?? 500;
+    const stored = await getSessionRows(session.id, pageSize);
+    ctx.setSessionRowEntries?.(stored);
     ctx.setSessionRows(stored.map((r) => r.data));
   };
 

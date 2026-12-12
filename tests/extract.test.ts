@@ -186,4 +186,39 @@ describe('autoInspectPage', () => {
     expect(priceField).toBeDefined();
     expect(top.rows.map((r) => r[priceField!.id])).toEqual(['$29', '$79']);
   });
+
+  it('extracts lazy-loaded image URLs from data-src, srcset, and picture source elements', async () => {
+    const { extractImageUrl } = await import('../core/extract-value');
+    const { buildListFieldFromElement } = await import('../core/extract-fields');
+
+    document.body.innerHTML = `
+      <div class="list">
+        <article class="item">
+          <img class="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="https://cdn.example.com/real.jpg" />
+          <img class="responsive" srcset="https://cdn.example.com/sm.jpg 320w, https://cdn.example.com/lg.jpg 1280w" />
+          <picture>
+            <source srcset="https://cdn.example.com/webp-hi.webp 2x, https://cdn.example.com/webp-lo.webp 1x" />
+            <img class="pic-img" src="data:image/svg+xml,<svg/>" />
+          </picture>
+          <span class="badge-sku">SKU-77</span>
+        </article>
+        <article class="item">
+          <span class="badge-sku">SKU-88</span>
+        </article>
+      </div>
+    `;
+
+    expect(extractImageUrl(document.querySelector('.lazy')!)).toBe('https://cdn.example.com/real.jpg');
+    expect(extractImageUrl(document.querySelector('.responsive')!)).toBe('https://cdn.example.com/lg.jpg');
+    expect(extractImageUrl(document.querySelector('.pic-img')!)).toBe('https://cdn.example.com/webp-hi.webp');
+
+    const items = Array.from(document.querySelectorAll('.item'));
+    const skuEl = items[0].querySelector('.badge-sku')!;
+    const picked = buildListFieldFromElement(skuEl, items, []);
+    expect(picked).not.toBeNull();
+    expect(picked!.field.kind).toBe('text');
+    expect(picked!.sampleValue).toBe('SKU-77');
+    const rows = extractRows(document, '.item', [picked!.field]).rows;
+    expect(rows.map((r) => r[picked!.field.id])).toEqual(['SKU-77', 'SKU-88']);
+  });
 });

@@ -4,6 +4,7 @@ import {
   probeBuiltInAiAvailability,
   type BuiltInAiAvailability
 } from '../../../core/built-in-ai';
+import type { AiLanguage } from '../../../shared/types';
 
 export interface BuiltInAiState {
   availability: BuiltInAiAvailability;
@@ -12,7 +13,11 @@ export interface BuiltInAiState {
   triggerDownload: () => Promise<BuiltInAiAvailability>;
 }
 
-export function useBuiltInAi(shouldProbe: boolean): BuiltInAiState {
+export function useBuiltInAi(
+  shouldProbe: boolean,
+  inputLanguage: AiLanguage = 'en',
+  outputLanguage: AiLanguage = 'en'
+): BuiltInAiState {
   const [availability, setAvailability] = useState<BuiltInAiAvailability>('unavailable');
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
@@ -20,13 +25,13 @@ export function useBuiltInAi(shouldProbe: boolean): BuiltInAiState {
   useEffect(() => {
     if (!shouldProbe) return;
     let cancelled = false;
-    void probeBuiltInAiAvailability().then((status) => {
+    void probeBuiltInAiAvailability({ inputLanguage, outputLanguage }).then((status) => {
       if (!cancelled) setAvailability(status);
     });
     return () => {
       cancelled = true;
     };
-  }, [shouldProbe]);
+  }, [shouldProbe, inputLanguage, outputLanguage]);
 
   const triggerDownload = useCallback(async (): Promise<BuiltInAiAvailability> => {
     if (isDownloading) return availability;
@@ -34,14 +39,17 @@ export function useBuiltInAi(shouldProbe: boolean): BuiltInAiState {
     setAvailability('downloading');
     setDownloadProgress(0);
     try {
-      const nextStatus = await downloadBuiltInAiModel((pct) => setDownloadProgress(pct));
+      const nextStatus = await downloadBuiltInAiModel(
+        (pct) => setDownloadProgress(pct),
+        { inputLanguage, outputLanguage }
+      );
       setAvailability(nextStatus);
       return nextStatus;
     } finally {
       setIsDownloading(false);
       setDownloadProgress(null);
     }
-  }, [availability, isDownloading]);
+  }, [availability, inputLanguage, isDownloading, outputLanguage]);
 
   return {
     availability,

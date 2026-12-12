@@ -156,7 +156,10 @@
     "grantSiteAccess": "{{host}}-এ অ্যাক্সেস দিন",
     "grantSiteAccessGeneric": "সাইট অ্যাক্সেস দিন",
     "scanEmbeddedFrame": "এম্বেডেড ফ্রেম স্ক্যান করুন ({{host}})",
-    "scanMainPage": "মূল পৃষ্ঠায় ফিরুন"
+    "scanMainPage": "মূল পৃষ্ঠায় ফিরুন",
+    "savedDraftAvailable": "সংরক্ষিত খসড়া আছে: {{title}}",
+    "restoreDraft": "খসড়া পুনরুদ্ধার",
+    "dismissDraft": "বাতিল"
   },
   "grid": {
     "addColumn": "নতুন কলাম যোগ করুন",
@@ -171,9 +174,13 @@
       "shadow": "Shadow DOM",
       "iframe": "Iframe",
       "embeddedJson": "অ্যাপ JSON",
-      "embeddedJsonNamed": "{{framework}} স্টেট"
+      "embeddedJsonNamed": "{{framework}} স্টেট",
+      "apiJson": "API JSON",
+      "apiJsonNamed": "API: {{endpoint}}"
     },
     "transformedTag": "রূপান্তরিত",
+    "pickColumn": "+ কলাম বাছাই",
+    "pickColumnTitle": "পৃষ্ঠার একটি আইটেমের ভেতর থেকে সরাসরি নতুন কলাম বাছাই করুন",
     "refresh": "↻ রিফ্রেশ",
     "refreshTitle": "পৃষ্ঠা থেকে প্রিভিউ পুনরায় লোড করুন",
     "resetColumns": "কলাম রিসেট",
@@ -184,7 +191,11 @@
     "exportCsv": "CSV (.csv)",
     "exportExcel": "Excel (.xlsx)",
     "exportJsonl": "JSONL (.jsonl)",
+    "exportJson": "JSON অ্যারে (.json)",
     "copy": "ক্লিপবোর্ডে কপি",
+    "copyMarkdown": "Markdown টেবিল কপি",
+    "exportMediaZip": "ছবি ডাউনলোড (.zip)…",
+    "sendWebhook": "Webhook-এ পাঠান…",
     "emptyNoTab": "শুরু করতে ব্রাউজারে একটি <strong>HTTP/HTTPS</strong> পৃষ্ঠা খুলুন, তারপর OpenScrape আইকনে ক্লিক করুন।",
     "emptyNoPreview": "কোনো পুনরাবৃত্ত টেবিল বা তালিকা পাওয়া যায়নি। হাতে বাছাই করতে <strong>উপাদান বাছাই</strong>-এ ক্লিক করুন।",
     "noRowsOverlay": "এখনো কোনো সারি সংগৃহীত হয়নি।",
@@ -216,12 +227,52 @@
       "emptyHidden": "{{count}}টি খালি সারি লুকানো",
       "filteredOut": "{{count}}টি বাদ পড়েছে"
     },
+    "columnsManager": {
+      "title": "কলাম পরিচালনা",
+      "button": "কলামসমূহ",
+      "buttonCount": "কলাম ({{visible}}/{{total}})",
+      "buttonTitle": "কলাম দেখান, লুকান, পুনর্বিন্যাস বা বাছাই করুন",
+      "visibleSummary": "{{total}}টির মধ্যে {{visible}}টি দৃশ্যমান",
+      "showAll": "সব দেখান",
+      "toggleVisibilityAria": "{{name}} দেখানো/লুকানো পরিবর্তন করুন",
+      "moveUp": "কলাম উপরে তুলুন",
+      "moveDown": "কলাম নিচে নামান",
+      "addBlank": "+ খালি কলাম"
+    },
+    "pagination": {
+      "showingRange": "{{total}}টি সারির মধ্যে {{start}}–{{end}} দেখানো হচ্ছে",
+      "pageSize": "প্রতি পৃষ্ঠায় সারি",
+      "aria": "টেবিল পেজিনেশন",
+      "first": "প্রথম পৃষ্ঠা",
+      "prev": "আগের",
+      "next": "পরের",
+      "last": "শেষ পৃষ্ঠা",
+      "pageOf": "পৃষ্ঠা {{page}} / {{totalPages}}"
+    },
+    "apiCapture": {
+      "button": "API ক্যাপচার",
+      "buttonLive": "API ক্যাপচার (লাইভ)",
+      "buttonCount": "API ({{count}})",
+      "buttonTitle": "সক্রিয় ট্যাব থেকে JSON XHR/Fetch এন্ডপয়েন্ট শনাক্ত করুন",
+      "title": "JSON API ক্যাপচার",
+      "listening": "শুনছে",
+      "paused": "বিরতি",
+      "start": "ক্যাপচার শুরু",
+      "stop": "ক্যাপচার বন্ধ",
+      "clear": "মুছুন",
+      "hint": "ক্যাপচার চালু করে পৃষ্ঠায় স্ক্রল বা পেজিনেশন করুন, JSON API রেসপন্স স্বয়ংক্রিয়ভাবে ধরা পড়বে।",
+      "emptyListening": "সক্রিয় ট্যাবে JSON রেসপন্সের জন্য অপেক্ষা করা হচ্ছে…",
+      "emptyIdle": "XHR ও Fetch JSON এন্ডপয়েন্ট শনাক্ত করতে ক্যাপচার শুরু করুন।",
+      "pathMeta": "পাথ: {{path}} · {{cols}} কলাম",
+      "cursorDetected": "কার্সার"
+    },
     "transforms": {
       "buttonTitle": "কলাম পরিষ্কার ও রূপান্তর করুন",
       "buttonAria": "{{name}} রূপান্তর করুন",
       "title": "রূপান্তর — {{name}}",
       "tabClean": "পরিষ্কার",
       "tabSplitColumns": "কলাম ভাগ করুন",
+      "tabAiEnrich": "AI সমৃদ্ধকরণ",
       "typeLabel": "রূপান্তরের ধরন",
       "previewLabel": "প্রিভিউ:",
       "addStep": "ধাপ যোগ করুন",
@@ -229,6 +280,14 @@
       "patternPlaceholder": "Regex প্যাটার্ন",
       "groupPlaceholder": "গ্রুপ (0)",
       "replacementPlaceholder": "প্রতিস্থাপন",
+      "searchPlaceholder": "খোঁজার টেক্সট",
+      "caseSensitive": "বড়/ছোট অক্ষর মেলান",
+      "caseModeLabel": "অক্ষরের ধরন",
+      "caseModes": {
+        "title": "Title Case",
+        "lower": "lowercase",
+        "upper": "UPPERCASE"
+      },
       "separatorPlaceholder": "বিভাজক",
       "indexPlaceholder": "অংশ সূচক",
       "decimalsPlaceholder": "দশমিক স্থান (ঐচ্ছিক)",
@@ -246,8 +305,23 @@
       "hideOriginalColumn": "ভাগ করার পর মূল কলাম লুকান",
       "createSplitColumns": "{{count}}টি কলাম তৈরি করুন",
       "splitCreatedMessage": "{{count}}টি নতুন বিভক্ত কলাম তৈরি হয়েছে।",
+      "aiPresets": {
+        "summarize": "সারাংশ",
+        "categorize": "শ্রেণিবিন্যাস",
+        "extractEntity": "নাম সংগ্রহ",
+        "translate": "অনুবাদ",
+        "normalize": "সুশৃঙ্খল করুন"
+      },
+      "aiNewColumnLabel": "নতুন কলামের নাম",
+      "aiInstructionLabel": "লোকাল AI-এর নির্দেশনা",
+      "aiInstructionPlaceholder": "যেমন: ব্র্যান্ডের নাম বের করুন অথবা ৫ শব্দে সারাংশ লিখুন",
+      "aiProgress": "{{total}}টির মধ্যে {{completed}}টি সারি প্রক্রিয়াকরণ হয়েছে…",
+      "aiRunBtn": "কলাম সমৃদ্ধ করুন",
+      "aiRunning": "প্রক্রিয়াকরণ চলছে…",
       "types": {
         "trim": "অতিরিক্ত ফাঁকা ছাঁটাই",
+        "case": "অক্ষর পরিবর্তন",
+        "replace": "খুঁজে প্রতিস্থাপন",
         "regexExtract": "Regex দিয়ে সংগ্রহ",
         "regexReplace": "Regex প্রতিস্থাপন",
         "split": "ভাগ করে নির্বাচন",
@@ -258,6 +332,32 @@
         "resolveUrl": "পূর্ণ URL তৈরি",
         "affix": "উপসর্গ / প্রত্যয়"
       }
+    }
+  },
+  "exportModals": {
+    "mediaZip": {
+      "title": "মিডিয়া ZIP হিসেবে ডাউনলোড",
+      "urlColumn": "ছবি বা মিডিয়া URL কলাম",
+      "filenameColumn": "ফাইলের নাম কলাম (ঐচ্ছিক)",
+      "filenameAuto": "স্বয়ংক্রিয় নম্বর (001, 002, …)",
+      "maxFiles": "সর্বোচ্চ ফাইল (১–৫০০)",
+      "progress": "{{total}}টির মধ্যে {{done}}টি ফাইল ডাউনলোড হচ্ছে…",
+      "failedCount": "{{count}}টি বাদ পড়েছে/ব্যর্থ",
+      "downloadBtn": "ZIP ডাউনলোড করুন",
+      "downloading": "ZIP তৈরি হচ্ছে…"
+    },
+    "webhook": {
+      "title": "Webhook-এ সারি পাঠান",
+      "urlLabel": "Webhook URL (HTTP/HTTPS)",
+      "batchSize": "প্রতি রিকোয়েস্টে সারি (১–৫০০)",
+      "headersLabel": "কাস্টম হেডার (ঐচ্ছিক)",
+      "addHeader": "+ হেডার যোগ করুন",
+      "progress": "{{total}}টির মধ্যে {{sent}}টি সারি পাঠানো হয়েছে (ব্যাচ {{batch}}/{{totalBatches}})…",
+      "testRow": "১টি সারি পরীক্ষা",
+      "sendBtn": "সব সারি পাঠান",
+      "sending": "পাঠানো হচ্ছে…",
+      "testSuccess": "পরীক্ষা সফল হয়েছে (HTTP {{status}})।",
+      "sentSuccess": "{{batches}}টি ব্যাচে {{rows}}টি সারি পাঠানো হয়েছে (HTTP {{status}})।"
     }
   },
   "settings": {
@@ -325,11 +425,22 @@
       "downloading": "ডাউনলোড হচ্ছে",
       "unavailable": "এই ব্রাউজারে সমর্থিত নয়"
     },
+    "aiInputLanguage": "AI ইনপুট ভাষা",
+    "aiOutputLanguage": "AI আউটপুট ভাষা",
+    "aiLanguagesHint": "তথ্য সংগ্রহ ও সমৃদ্ধকরণের জন্য Chrome Gemini Nano-র সমর্থিত ইনপুট/আউটপুট ভাষা কোড নির্ধারণ করে।",
+    "aiLanguages": {
+      "de": "জার্মান (de)",
+      "en": "ইংরেজি (en)",
+      "es": "স্প্যানিশ (es)",
+      "fr": "ফরাসি (fr)",
+      "ja": "জাপানি (ja)"
+    },
     "stopOnBlock": "CAPTCHA, অ্যাক্সেস ব্লক বা লগইন ওয়াল পেলে থামুন",
     "sandboxIncognito": "ইনকগনিটো উইন্ডোতে স্ক্র্যাপ করুন (কুকিবিহীন আলাদা সেশন)",
     "incognitoAllowed": "ইনকগনিটো অনুমতি: অনুমোদিত",
     "incognitoDisabled": "ইনকগনিটো অনুমতি: নিষ্ক্রিয়",
     "configureExtensions": "chrome://extensions থেকে চালু করুন",
+    "configureExtensionsFirefox": "about:addons থেকে চালু করুন",
     "exportGroup": "এক্সপোর্ট ও ফরম্যাটিং",
     "csvDelimiter": "CSV বিভাজক",
     "delimiterComma": "কমা (,)",
@@ -338,6 +449,8 @@
     "emptyPlaceholderLabel": "খালি ঘরের মান",
     "emptyPlaceholderInput": "খালি",
     "csvIncludeBom": "CSV-তে UTF-8 BOM যুক্ত করুন (Excel-এর জন্য)",
+    "csvFormulaGuard": "CSV স্প্রেডশিট ফর্মুলা নিষ্ক্রিয় করুন (=, +, -, @)",
+    "csvFormulaGuardHint": "Excel/Sheets-এ ফর্মুলা ইনজেকশন ঠেকাতে ফর্মুলা-সদৃশ ঘরের শুরুতে অ্যাপোস্ট্রফি যোগ করে।",
     "includeSourceUrl": "sourceUrl কলাম যুক্ত করুন",
     "loggingGroup": "লগিং",
     "detailedLogging": "বিস্তারিত জব লগ চালু করুন",
@@ -363,6 +476,7 @@
     "logsDownloadFailed": "ডাউনলোড ব্যর্থ হয়েছে।",
     "storageGroup": "লোকাল স্টোরেজ",
     "storageSummary": "লোকালে সংরক্ষিত: <strong>{{sessions}}</strong>টি {{sessionLabel}}, <strong>{{rows}}</strong>টি {{rowLabel}}।",
+    "storageQuotaUsage": "ব্রাউজার স্টোরেজ ব্যবহৃত: {{quota}}-এর মধ্যে {{used}}",
     "clearHistoryHint": "এই ব্রাউজার থেকে সংরক্ষিত সব সেশন, সারি ও লগ স্থায়ীভাবে মুছে ফেলবে।",
     "clearHistory": "ইতিহাস মুছুন",
     "confirmClear": "মুছে ফেলা নিশ্চিত করুন",
@@ -406,6 +520,7 @@
     "promptNext": "OpenScrape: পৃষ্ঠার \"Next\" বোতাম বা লিংকে ক্লিক করুন (বাতিল করতে Esc)।",
     "promptDetail": "OpenScrape: কলাম হিসেবে যোগ করতে এই বিস্তারিত পৃষ্ঠার যেকোনো মানে ক্লিক করুন (বাতিল করতে Esc)।",
     "promptAction": "OpenScrape: সংগ্রহের আগে ক্লিক বা বন্ধ করার বোতামে ক্লিক করুন (বাতিল করতে Esc)।",
+    "promptColumn": "OpenScrape: নতুন কলাম যোগ করতে হাইলাইট করা সারির ভেতরের যেকোনো উপাদানে ক্লিক করুন (সমন্বয়ে ArrowUp/Down, বাতিল করতে Esc)।",
     "cancelled": "নির্বাচন বাতিল করা হয়েছে।"
   },
   "messages": {
@@ -511,7 +626,21 @@
     "siteAccessGranted": "{{host}}-এর জন্য অ্যাক্সেস অনুমোদিত হয়েছে।",
     "siteAccessRevoked": "{{host}}-এর অ্যাক্সেস প্রত্যাহার করা হয়েছে।",
     "siteAccessRevokedAll": "সব স্থায়ী সাইট অনুমতি প্রত্যাহার করা হয়েছে।",
-    "preActionAdded": "সংগ্রহ-পূর্ব অ্যাকশন যোগ হয়েছে: {{label}}"
+    "preActionAdded": "সংগ্রহ-পূর্ব অ্যাকশন যোগ হয়েছে: {{label}}",
+    "firefoxExtensionsHint": "ইনকগনিটো স্ক্র্যাপিং চালু করতে about:addons → OpenScrape → Run in Private Windows চালু করুন।",
+    "draftRestored": "সংরক্ষিত খসড়া \"{{title}}\" পুনরুদ্ধার করা হয়েছে।",
+    "pickingListColumn": "নতুন কলাম যোগ করতে পৃষ্ঠার কোনো সারির ভেতরের উপাদানে ক্লিক করুন (বাতিল করতে Esc)।",
+    "listColumnPicked": "\"{{name}}\" কলাম যোগ হয়েছে ({{value}})।",
+    "apiCaptureStarted": "সক্রিয় ট্যাবে JSON API রেসপন্সের জন্য শোনা হচ্ছে…",
+    "apiCaptureStopped": "JSON API ক্যাপচার বিরতি দেওয়া হয়েছে।",
+    "apiEndpointSelected": "API এন্ডপয়েন্ট লোড হয়েছে ({{rows}}, {{columns}})।",
+    "completedList": "সম্পন্ন: {{pages}} থেকে {{rows}}।",
+    "exportedJson": "JSON অ্যারে এক্সপোর্ট সম্পন্ন ({{rows}})।",
+    "copiedMarkdown": "Markdown টেবিল ({{rows}}) ক্লিপবোর্ডে কপি করা হয়েছে।",
+    "mediaZipNoUrls": "নির্বাচিত কলামে কোনো বৈধ HTTP/HTTPS মিডিয়া URL পাওয়া যায়নি।",
+    "exportedMediaZip": "{{count}}টি ফাইলসহ ZIP ডাউনলোড হয়েছে ({{failed}}টি বাদ পড়েছে)।",
+    "webhookSent": "{{batches}}টি Webhook ব্যাচে {{rows}} পাঠানো হয়েছে।",
+    "aiEnrichedColumn": "\"{{name}}\" AI কলাম তৈরি হয়েছে ({{rows}})।"
   },
   "background": {
     "unexpectedPageResponse": "পৃষ্ঠা স্ক্রিপ্ট থেকে অপ্রত্যাশিত উত্তর",

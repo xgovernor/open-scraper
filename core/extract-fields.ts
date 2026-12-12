@@ -1,5 +1,5 @@
 import { captureElementDna, cssEscapeValue, filterStableClasses } from './dna';
-import { extractFieldValue } from './extract-value';
+import { extractFieldValue, extractImageUrl } from './extract-value';
 import { normalizeText } from './normalize';
 import { selectorForElement } from './selector';
 import { getBoundaryHost, getShadowRootSafe, querySelectorShadow, querySelectorShadowAll } from './shadow';
@@ -288,8 +288,11 @@ function suggestTableRowFields(sampleItems: Element[]): FieldDef[] {
     if (sampleItems.some((row) => row.querySelector(`${cellSelector} a[href]`))) {
       fields.push({ id: uniqueId(`link_${c + 1}`, usedIds), name: uniqueName(`${colLabel} Link`, usedNames), kind: 'link', selector: `${cellSelector} a[href]`, attribute: 'href' });
     }
-    if (sampleItems.some((row) => row.querySelector(`${cellSelector} img[src]`))) {
-      fields.push({ id: uniqueId(`img_${c + 1}`, usedIds), name: uniqueName(`${colLabel} Image`, usedNames), kind: 'image', selector: `${cellSelector} img[src]`, attribute: 'src' });
+    if (sampleItems.some((row) => {
+      const imgs = row.querySelectorAll(`${cellSelector} img`);
+      return Array.from(imgs).some((img) => extractImageUrl(img).length > 0);
+    })) {
+      fields.push({ id: uniqueId(`img_${c + 1}`, usedIds), name: uniqueName(`${colLabel} Image`, usedNames), kind: 'image', selector: `${cellSelector} img`, attribute: 'src' });
     }
   }
 
@@ -354,7 +357,8 @@ export function suggestFields(item: Element, allItems?: Element[]): FieldDef[] {
         register(`link:${sel}`, 'Link', 'link', sel, 1000 + idx, 'href', link, sample);
       });
 
-    (sample.matches('img[src]') ? [sample] : querySelectorShadowAll(sample, 'img[src]', false))
+    (sample.matches('img') ? [sample] : querySelectorShadowAll(sample, 'img', false))
+      .filter((img) => extractImageUrl(img).length > 0)
       .slice(0, 4)
       .forEach((img, idx) => {
         const sel = relativeSelector(sample, img, sampleItems);
@@ -415,4 +419,79 @@ export function suggestFields(item: Element, allItems?: Element[]): FieldDef[] {
     fields.push({ id: uniqueId('text', usedIds), name: 'Text', kind: 'text', selector: ':scope' });
   }
   return fields;
+}
+
+function findOwningItem(target: Element, items: Element[]): Element | null {
+  for (const item of items) {
+    if (item === target || item.contains(target)) return item;
+  }
+  // Handle targets nested inside shadow roots hosted inside a repeating item
+  let curRoot: Node = target.getRootNode();
+  let guard = 0;
+  while (guard++ < 8) {
+    const host = getBoundaryHost(curRoot);
+    if (!host) break;
+    for (const item of items) {
+      if (item === host || item.contains(host)) return item;
+    }
+    curRoot = host.getRootNode();
+  }
+  return null;
+}
+
+export function buildListFieldFromElement(
+  target: Element,
+  items: Element[],
+  existingFields?: FieldDef[]
+): { field: FieldDef; sampleValue: string } | null {
+  if (items.length === 0) return null;
+  const ownerItem = findOwningItem(target, items);
+  if (!ownerItem) return null;
+
+  const sampleItems = items.slice(0, 12);
+  let resolvedTarget = target;
+  let kind: FieldDef['kind'] = 'text';
+  let attribute: string | undefined;
+
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'img' || (tag === 'picture' && target.querySelector('img'))) {
+    resolvedTarget = tag === 'picture' ? target.querySelector('img')! : target;
+    kind = 'image';
+    attribute = 'src';
+  } else {
+    const imgDesc = extractImageUrl(target);
+    if (imgDesc && tag !== 'a') {
+      kind = 'image';
+      attribute = 'src';
+    } else {
+      const anchor = target.matches('a[href]') ? target : target.closest('a[href]');
+      const text = normalizeText(target.textContent);
+      const selCandidate = relativeSelector(ownerItem, target, sampleItems);
+      const alreadyHasTextForSelector = Boolean(
+        existingFields?.some((f) => f.kind === 'text' && f.selector === selCandidate)
+      );
+      if (anchor && ownerItem.contains(anchor) && (!text || alreadyHasTextForSelector)) {
+        resolvedTarget = anchor;
+        kind = 'link';
+        attribute = 'href';
+      }
+    }
+  }
+
+  const selector = relativeSelector(ownerItem, resolvedTarget, sampleItems);
+  const dna =
+    resolvedTarget !== ownerItem ? captureElementDna(resolvedTarget, ownerItem) : undefined;
+  const fallbackName =
+    kind === 'image' ? 'Image' : kind === 'link' ? 'Link' : 'Column';
+  const name = inferColumnLabel(resolvedTarget, fallbackName);
+  const field: FieldDef = {
+    id: `col_${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    kind,
+    selector,
+    ...(attribute ? { attribute } : {}),
+    ...(dna ? { dna } : {})
+  };
+  const sampleValue = extractFieldValue(ownerItem, field);
+  return { field, sampleValue };
 }

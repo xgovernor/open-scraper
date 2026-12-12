@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FrameInfo } from '../../../shared/protocol';
 import type { SiteAccessState } from '../../../shared/permissions';
 import type {
+  CapturedApiEndpoint,
   FieldDef,
   SelectionPreview,
+  SessionDraft,
   SessionState,
   TargetTab
 } from '../../../shared/types';
+import { ApiCapturePopover } from './ApiCapturePopover';
 
 interface HeroSectionProps {
   activeTab: TargetTab | null;
@@ -41,6 +44,14 @@ interface HeroSectionProps {
   selectedFrameId: number;
   onScanEmbeddedFrame: (frame: FrameInfo) => void;
   onResetToMainFrame: () => void;
+  savedDraft: SessionDraft | null;
+  onRestoreSavedDraft: () => void;
+  onDismissSavedDraft: () => void;
+  apiCaptureEnabled: boolean;
+  capturedApis: CapturedApiEndpoint[];
+  onToggleApiCapture: () => void;
+  onSelectCapturedApi: (endpoint: CapturedApiEndpoint) => void;
+  onClearCapturedApis: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
@@ -74,9 +85,19 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   ungrantedFrames,
   selectedFrameId,
   onScanEmbeddedFrame,
-  onResetToMainFrame
+  onResetToMainFrame,
+  savedDraft,
+  onRestoreSavedDraft,
+  onDismissSavedDraft,
+  apiCaptureEnabled,
+  capturedApis,
+  onToggleApiCapture,
+  onSelectCapturedApi,
+  onClearCapturedApis
 }) => {
   const { t } = useTranslation();
+  const [heroApiOpen, setHeroApiOpen] = useState(false);
+  const [heroApiAnchorEl, setHeroApiAnchorEl] = useState<HTMLButtonElement | null>(null);
   const pageTitle = activeTab?.title || activeTab?.url || t('hero.noActivePage');
 
   const formatElapsed = (seconds: number): string => {
@@ -181,7 +202,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     height="26"
                     viewBox="0 0 24 24"
                     fill="currentColor"
-                    style={{ marginInlineStart: '2px' }}
+                    className="ms-0.5"
                     aria-hidden="true"
                   >
                     <path d="M7.5 5.25a1 1 0 0 1 1.52-.85l10.25 6.75a1 1 0 0 1 0 1.7L9.02 19.6a1 1 0 0 1-1.52-.85V5.25Z" />
@@ -301,7 +322,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             </div>
           )}
           {(!currentPreview || draftFields.length === 0) && activeTab && !siteAccess.needsGrant && (
-            <div className="hero-empty-cta">
+            <div className="hero-empty-cta flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -309,6 +330,43 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 onClick={onStartPicker}
               >
                 {t('hero.pickElement')}
+              </button>
+              <button
+                ref={setHeroApiAnchorEl}
+                type="button"
+                className={`btn btn-sm tabular-nums ${apiCaptureEnabled ? 'btn-primary' : 'btn-ghost'}`}
+                disabled={isRunning}
+                onClick={() => setHeroApiOpen((prev) => !prev)}
+              >
+                {capturedApis.length > 0
+                  ? t('grid.apiCapture.buttonCount', { count: capturedApis.length })
+                  : apiCaptureEnabled
+                    ? t('grid.apiCapture.buttonLive')
+                    : t('grid.apiCapture.button')}
+              </button>
+              <ApiCapturePopover
+                open={heroApiOpen}
+                anchorEl={heroApiAnchorEl}
+                enabled={apiCaptureEnabled}
+                endpoints={capturedApis}
+                isRunning={isRunning}
+                onToggleCapture={onToggleApiCapture}
+                onSelectEndpoint={onSelectCapturedApi}
+                onClear={onClearCapturedApis}
+                onClose={() => setHeroApiOpen(false)}
+              />
+            </div>
+          )}
+          {savedDraft && !isRunning && (
+            <div className="hero-recovery-actions flex flex-wrap items-center justify-center gap-2" role="status">
+              <span className="muted text-xs">
+                {t('hero.savedDraftAvailable', { title: savedDraft.pageTitle || savedDraft.sourceUrl })}
+              </span>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={onRestoreSavedDraft}>
+                {t('hero.restoreDraft')}
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={onDismissSavedDraft}>
+                {t('hero.dismissDraft')}
               </button>
             </div>
           )}

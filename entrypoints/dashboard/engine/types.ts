@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { resolveFieldValue } from '../../../core/transforms';
 import type {
   BlockReasonCode,
   CrawlMode,
@@ -175,9 +176,16 @@ export function normalizeDetailUrl(value: string, baseUrl: string): string | nul
   }
 }
 
-export function getRowDetailUrl(row: ScrapedRow, fieldId: string, baseUrl: string): string | null {
+export function getRowDetailUrl(
+  row: ScrapedRow,
+  fieldId: string,
+  baseUrl: string,
+  fields?: FieldDef[]
+): string | null {
   if (!fieldId) return null;
-  return normalizeDetailUrl(row[fieldId] ?? '', baseUrl);
+  const field = fields?.find((f) => f.id === fieldId);
+  const raw = field && fields ? resolveFieldValue(row, field, fields, baseUrl) : row[fieldId] ?? '';
+  return normalizeDetailUrl(raw, baseUrl);
 }
 
 export function mergeDetailPreviewIntoRows(
@@ -185,7 +193,8 @@ export function mergeDetailPreviewIntoRows(
   detailPreviewByUrl: Record<string, ScrapedRow>,
   detailFields: FieldDef[],
   detailUrlFieldId: string,
-  baseUrl: string
+  baseUrl: string,
+  listFields?: FieldDef[]
 ): ScrapedRow[] {
   if (
     rows.length === 0 ||
@@ -200,7 +209,7 @@ export function mergeDetailPreviewIntoRows(
   let changed = false;
 
   const next = rows.map((row) => {
-    const url = getRowDetailUrl(row, detailUrlFieldId, baseUrl);
+    const url = getRowDetailUrl(row, detailUrlFieldId, baseUrl, listFields);
     if (!url) return row;
     const sampled = detailPreviewByUrl[url];
     if (!sampled) return row;
@@ -233,7 +242,8 @@ export function getExportFormatOptions(ext: ExtensionSettings): ExportFormatOpti
     delimiter: ext.csvDelimiter,
     includeBom: ext.csvIncludeBom,
     includeSourceUrl: ext.includeSourceUrl,
-    emptyValue: ext.emptyCellValue
+    emptyValue: ext.emptyCellValue,
+    formulaGuard: Boolean(ext.csvFormulaGuard)
   };
 }
 
@@ -248,6 +258,7 @@ export function buildExportSignature(
     delimiter: opts.delimiter ?? ',',
     includeBom: Boolean(opts.includeBom),
     includeSourceUrl: opts.includeSourceUrl ?? true,
-    emptyValue: opts.emptyValue ?? ''
+    emptyValue: opts.emptyValue ?? '',
+    formulaGuard: Boolean(opts.formulaGuard)
   });
 }

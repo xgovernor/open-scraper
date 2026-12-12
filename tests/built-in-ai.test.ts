@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   downloadBuiltInAiModel,
+  enrichColumnValuesWithBuiltInAi,
   extractMissingFieldsWithBuiltInAi,
   probeBuiltInAiAvailability
 } from '../core/built-in-ai';
@@ -64,13 +65,18 @@ describe('core/built-in-ai', () => {
     expect(destroyed).toBe(true);
   });
 
-  it('extracts missing fields via structured JSON schema when Chrome LanguageModel is available', async () => {
+  it('extracts missing fields via structured JSON schema and passes configured input/output languages', async () => {
     let destroyed = false;
-    let sawCreateOutputs = false;
+    let capturedInputs: string[] | undefined;
+    let capturedOutputs: string[] | undefined;
     g.LanguageModel = {
       availability: async () => 'available',
-      create: async (opts?: { expectedOutputs?: Array<{ type: string; languages?: string[] }> }) => {
-        sawCreateOutputs = Boolean(opts?.expectedOutputs?.[0]?.languages?.includes('en'));
+      create: async (opts?: {
+        expectedInputs?: Array<{ type: string; languages?: string[] }>;
+        expectedOutputs?: Array<{ type: string; languages?: string[] }>;
+      }) => {
+        capturedInputs = opts?.expectedInputs?.[0]?.languages;
+        capturedOutputs = opts?.expectedOutputs?.[0]?.languages;
         return {
           prompt: async (_text: string, promptOpts?: { responseConstraint?: unknown }) => {
             expect(promptOpts?.responseConstraint).toBeDefined();
@@ -83,7 +89,7 @@ describe('core/built-in-ai', () => {
       }
     };
 
-    expect(await probeBuiltInAiAvailability()).toBe('available');
+    expect(await probeBuiltInAiAvailability({ inputLanguage: 'de', outputLanguage: 'fr' })).toBe('available');
     const fields: FieldDef[] = [
       { id: 'sku', name: 'SKU', kind: 'text', selector: '.sku' },
       { id: 'brand', name: 'Brand', kind: 'text', selector: '.brand' }
@@ -91,10 +97,53 @@ describe('core/built-in-ai', () => {
     const result = await extractMissingFieldsWithBuiltInAi(
       'Manufactured by EdgeCraft. Model SKU: NANO-42.',
       fields,
-      'https://example.com/p/1'
+      'https://example.com/p/1',
+      undefined,
+      { inputLanguage: 'de', outputLanguage: 'fr' }
     );
-    expect(sawCreateOutputs).toBe(true);
+    expect(capturedInputs).toEqual(['de']);
+    expect(capturedOutputs).toEqual(['fr']);
     expect(result).toEqual({ sku: 'NANO-42', brand: 'EdgeCraft' });
+    expect(destroyed).toBe(true);
+  });
+
+  it('enriches column values with progress reporting and supports AbortSignal cancellation', async () => {
+    let destroyed = false;
+    let seenOutputs: string[] | undefined;
+    const controller = new AbortController();
+    let callCount = 0;
+
+    g.LanguageModel = {
+      availability: async () => 'available',
+      create: async (opts?: { expectedOutputs?: Array<{ type: string; languages?: string[] }> }) => {
+        seenOutputs = opts?.expectedOutputs?.[0]?.languages;
+        return {
+          prompt: async (text: string) => {
+            callCount += 1;
+            if (callCount === 2) controller.abort();
+            return `"${text.split('\n').pop()?.toUpperCase()}"`;
+          },
+          destroy: () => {
+            destroyed = true;
+          }
+        };
+      }
+    };
+
+    const progress: Array<[number, number]> = [];
+    const out = await enrichColumnValuesWithBuiltInAi(['alpha', '', 'beta', 'gamma'], 'Uppercase', {
+      inputLanguage: 'en',
+      outputLanguage: 'ja',
+      signal: controller.signal,
+      onProgress: (completed, total) => progress.push([completed, total])
+    });
+
+    expect(seenOutputs).toEqual(['ja']);
+    expect(out[0]).toBe('ALPHA');
+    expect(out[1]).toBe('');
+    expect(out[2]).toBe('BETA');
+    expect(out[3]).toBe(''); // stopped after abort
+    expect(progress[0]).toEqual([0, 4]);
     expect(destroyed).toBe(true);
   });
 });

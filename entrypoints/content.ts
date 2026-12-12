@@ -124,6 +124,25 @@ export default defineContentScript({
     if (win.__openscrapeInitialized) return;
     win.__openscrapeInitialized = true;
 
+    window.addEventListener('message', (event: MessageEvent) => {
+      if (event.source !== window) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.__openscrapeApiCapture !== true) return;
+      if (typeof data.url !== 'string' || typeof data.text !== 'string') return;
+      void browser.runtime
+        .sendMessage({
+          type: 'CONTENT_API_CAPTURED',
+          url: data.url,
+          method: typeof data.method === 'string' ? data.method : 'GET',
+          status: typeof data.status === 'number' ? data.status : 200,
+          contentType: typeof data.contentType === 'string' ? data.contentType : 'application/json',
+          text: data.text,
+          pageUrl: window.location.href,
+          pageTitle: document.title || window.location.href
+        })
+        .catch(() => {});
+    });
+
     browser.runtime.onMessage.addListener((message: BackgroundToContentMessage) => {
       if (message?.type === 'CONTENT_PING') {
         const response: ContentToBackgroundResponse = {
@@ -167,6 +186,14 @@ export default defineContentScript({
       }
       if (message?.type === 'CONTENT_START_PICKER') {
         startPicker('item', message.promptText);
+        return Promise.resolve({ ok: true });
+      }
+      if (message?.type === 'CONTENT_PICK_LIST_COLUMN') {
+        startPicker('column', message.promptText, {
+          itemSelector: message.itemSelector,
+          itemDna: message.itemDna,
+          existingFields: message.existingFields
+        });
         return Promise.resolve({ ok: true });
       }
       if (message?.type === 'CONTENT_PICK_NEXT') {

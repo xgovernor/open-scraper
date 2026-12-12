@@ -1,12 +1,18 @@
 import {
+  AI_LANGUAGES,
   DEFAULT_EXTENSION_SETTINGS,
+  VALID_GRID_PAGE_SIZES,
+  type AiLanguage,
   type CsvDelimiter,
   type ExtensionSettings,
+  type GridPageSize,
   type LanguageSetting,
   type ThemeSetting
 } from './types';
 
 const VALID_LANGUAGES = new Set<LanguageSetting>(['auto', 'en', 'bn']);
+const VALID_AI_LANGUAGES = new Set<AiLanguage>(AI_LANGUAGES);
+const VALID_GRID_PAGE_SIZES_SET = new Set<number>(VALID_GRID_PAGE_SIZES);
 const VALID_THEMES = new Set<ThemeSetting>(['light', 'dark']);
 const VALID_DELIMITERS = new Set<CsvDelimiter>([',', ';', '\t']);
 
@@ -45,6 +51,21 @@ export function sanitizeExtensionSettings(input: unknown): ExtensionSettings {
       ? (raw.theme as ThemeSetting)
       : d.theme;
 
+  const aiInputLanguage: AiLanguage =
+    typeof raw.aiInputLanguage === 'string' && VALID_AI_LANGUAGES.has(raw.aiInputLanguage as AiLanguage)
+      ? (raw.aiInputLanguage as AiLanguage)
+      : d.aiInputLanguage;
+
+  const aiOutputLanguage: AiLanguage =
+    typeof raw.aiOutputLanguage === 'string' && VALID_AI_LANGUAGES.has(raw.aiOutputLanguage as AiLanguage)
+      ? (raw.aiOutputLanguage as AiLanguage)
+      : d.aiOutputLanguage;
+
+  const gridPageSize: GridPageSize =
+    typeof raw.gridPageSize === 'number' && VALID_GRID_PAGE_SIZES_SET.has(raw.gridPageSize)
+      ? (raw.gridPageSize as GridPageSize)
+      : d.gridPageSize;
+
   const csvDelimiter: CsvDelimiter =
     typeof raw.csvDelimiter === 'string' && VALID_DELIMITERS.has(raw.csvDelimiter as CsvDelimiter)
       ? (raw.csvDelimiter as CsvDelimiter)
@@ -70,11 +91,15 @@ export function sanitizeExtensionSettings(input: unknown): ExtensionSettings {
     blockHeavyAssets: asBool(raw.blockHeavyAssets, d.blockHeavyAssets),
     enableFastFetch: asBool(raw.enableFastFetch, d.enableFastFetch),
     enableBuiltInAiFallback: asBool(raw.enableBuiltInAiFallback, d.enableBuiltInAiFallback),
+    aiInputLanguage,
+    aiOutputLanguage,
     stopOnBlock: asBool(raw.stopOnBlock, d.stopOnBlock),
     sandboxIncognito: asBool(raw.sandboxIncognito, d.sandboxIncognito),
     detailedLogging: asBool(raw.detailedLogging, d.detailedLogging),
+    gridPageSize,
     csvDelimiter,
     csvIncludeBom: asBool(raw.csvIncludeBom, d.csvIncludeBom),
+    csvFormulaGuard: asBool(raw.csvFormulaGuard, d.csvFormulaGuard),
     includeSourceUrl: asBool(raw.includeSourceUrl, d.includeSourceUrl),
     emptyCellValue
   };

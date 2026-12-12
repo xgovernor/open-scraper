@@ -2,15 +2,18 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
 import { SUPPORTED_LANGUAGES } from '../../../shared/i18n';
-import type {
-  CsvDelimiter,
-  ExtensionSettings,
-  LanguageSetting,
-  ScrapeLogEntry,
-  SessionState,
-  ThemeSetting
+import {
+  AI_LANGUAGES,
+  type AiLanguage,
+  type CsvDelimiter,
+  type ExtensionSettings,
+  type LanguageSetting,
+  type ScrapeLogEntry,
+  type SessionState,
+  type ThemeSetting
 } from '../../../shared/types';
 import { clearSessionLogs, getAllSessions, getSessionLogs } from '../../../storage/db';
+import { formatByteSize } from '../../../storage/session-size';
 import { BottomDrawer } from './BottomDrawer';
 
 interface SettingsDrawerProps {
@@ -116,6 +119,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [logEntries, setLogEntries] = useState<ScrapeLogEntry[]>([]);
   const [logLevelFilter, setLogLevelFilter] = useState<LogLevelFilter>('all');
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [storageEstimate, setStorageEstimate] = useState<{ usage: number; quota: number } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -123,6 +127,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       setLogsStatus(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || activeTab !== 'data') return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const est = await navigator.storage?.estimate?.();
+        if (!cancelled && est && typeof est.usage === 'number' && typeof est.quota === 'number') {
+          setStorageEstimate({ usage: est.usage, quota: est.quota });
+        }
+      } catch {
+        // ignore unsupported storage estimate
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeTab, storageSummary.rows, storageSummary.sessions]);
 
   const loadLogs = useCallback(
     async (explicitSessionId?: string) => {
@@ -185,6 +207,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   const currentTheme: ThemeSetting = settings.theme === 'dark' ? 'dark' : 'light';
+  const isFirefox = useMemo(() => {
+    try {
+      return browser.runtime.getURL('').startsWith('moz-extension://');
+    } catch {
+      return false;
+    }
+  }, []);
 
   return (
     <BottomDrawer
@@ -424,9 +453,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </div>
                   {!incognitoAllowed && (
                     <div className="v-inline-actions">
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={onOpenExtensionSettings}>
-                        {t('settings.configureExtensions')}
-                      </button>
+                      {isFirefox ? (
+                        <span className="v-footer-note">{t('settings.configureExtensionsFirefox')}</span>
+                      ) : (
+                        <button type="button" className="btn btn-sm btn-secondary" onClick={onOpenExtensionSettings}>
+                          {t('settings.configureExtensions')}
+                        </button>
+                      )}
                     </div>
                   )}
                 </section>
@@ -444,6 +477,39 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     onChange={(checked) => onUpdate({ enableBuiltInAiFallback: checked })}
                   />
                 </div>
+                <div className="v-fields-grid v-fields-2 mt-3">
+                  <label className="v-field">
+                    <span>{t('settings.aiInputLanguage')}</span>
+                    <select
+                      className="select"
+                      aria-label={t('settings.aiInputLanguage')}
+                      value={settings.aiInputLanguage ?? 'en'}
+                      onChange={(e) => onUpdate({ aiInputLanguage: e.target.value as AiLanguage })}
+                    >
+                      {AI_LANGUAGES.map((code) => (
+                        <option key={code} value={code}>
+                          {t(`settings.aiLanguages.${code}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="v-field">
+                    <span>{t('settings.aiOutputLanguage')}</span>
+                    <select
+                      className="select"
+                      aria-label={t('settings.aiOutputLanguage')}
+                      value={settings.aiOutputLanguage ?? 'en'}
+                      onChange={(e) => onUpdate({ aiOutputLanguage: e.target.value as AiLanguage })}
+                    >
+                      {AI_LANGUAGES.map((code) => (
+                        <option key={code} value={code}>
+                          {t(`settings.aiLanguages.${code}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="v-footer-note mt-2">{t('settings.aiLanguagesHint')}</p>
                 <div className="v-inline-meta">
                   <span className="v-footer-note">
                     {t('settings.aiStatusPrefix')}{' '}
@@ -496,6 +562,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     label={t('settings.csvIncludeBom')}
                     checked={settings.csvIncludeBom}
                     onChange={(checked) => onUpdate({ csvIncludeBom: checked })}
+                  />
+                  <ToggleRow
+                    label={t('settings.csvFormulaGuard')}
+                    description={t('settings.csvFormulaGuardHint')}
+                    checked={Boolean(settings.csvFormulaGuard)}
+                    onChange={(checked) => onUpdate({ csvFormulaGuard: checked })}
                   />
                   <ToggleRow
                     label={t('settings.includeSourceUrl')}
@@ -687,6 +759,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         {' — '}
                         {t('settings.clearHistoryHint')}
                       </p>
+                      {storageEstimate && (
+                        <p className="v-footer-note mt-1 tabular-nums">
+                          {t('settings.storageQuotaUsage', {
+                            used: formatByteSize(storageEstimate.usage),
+                            quota: formatByteSize(storageEstimate.quota)
+                          })}
+                        </p>
+                      )}
                     </div>
                     <div className="v-footer-actions">
                       {!confirmClear ? (

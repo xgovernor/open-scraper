@@ -57,4 +57,22 @@ describe('core/transforms', () => {
     expect(raw.col_price).toBe('  $49.50  ');
     expect(describeTransform({ type: 'number', decimals: 2 })).toContain('.2f');
   });
+
+  it('supports case (lower/upper/title) and literal replace (case-insensitive and case-sensitive)', () => {
+    expect(applyColumnTransform('hello WORLD', { type: 'case', mode: 'lower' })).toBe('hello world');
+    expect(applyColumnTransform('hello WORLD', { type: 'case', mode: 'upper' })).toBe('HELLO WORLD');
+    expect(applyColumnTransform('hello WORLD from openScrape', { type: 'case', mode: 'title' })).toBe(
+      'Hello World From Openscrape'
+    );
+
+    expect(
+      applyColumnTransform('USD 100 usd', { type: 'replace', search: 'usd', replacement: '$', caseSensitive: false })
+    ).toBe('$ 100 $');
+    expect(
+      applyColumnTransform('USD 100 usd', { type: 'replace', search: 'usd', replacement: '$', caseSensitive: true })
+    ).toBe('USD 100 $');
+    expect(
+      applyColumnTransform('Price ($10)', { type: 'replace', search: '($10)', replacement: '$20', caseSensitive: true })
+    ).toBe('Price $20');
+  });
 });

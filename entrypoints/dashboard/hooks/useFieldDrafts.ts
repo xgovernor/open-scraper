@@ -141,17 +141,161 @@ export function useFieldDrafts({
     [syncFieldsToSession]
   );
 
+  const syncDetailFieldsToSession = useCallback(
+    (next: FieldDef[]) => {
+      const sess = activeSessionRef.current;
+      const isViewingSaved = Boolean(sess && viewingSavedSessionIdRef?.current === sess.id);
+      if (sess?.config.detail?.enabled) {
+        const updated: SessionState = {
+          ...sess,
+          config: {
+            ...sess.config,
+            detail: { ...sess.config.detail, fields: next.map((f) => ({ ...f })) }
+          },
+          updatedAt: nowIso()
+        };
+        activeSessionRef.current = updated;
+        setActiveSession(updated);
+        if (isViewingSaved) {
+          void putSession(updated).catch(() => {});
+        }
+      }
+    },
+    [activeSessionRef, setActiveSession, viewingSavedSessionIdRef]
+  );
+
   const updateField = useCallback(
     (fieldId: string, patch: Partial<FieldDef>) => {
-      setDraftFields((prev) => {
-        const next = prev.map((f) => (f.id === fieldId ? { ...f, ...patch } : f));
-        draftFieldsRef.current = next;
-        syncFieldsToSession(next);
-        return next;
-      });
-      if ('name' in patch) setColumnsRevision((r) => r + 1);
+      const inDraft = draftFieldsRef.current.some((f) => f.id === fieldId);
+      if (inDraft) {
+        setDraftFields((prev) => {
+          const next = prev.map((f) => (f.id === fieldId ? { ...f, ...patch } : f));
+          draftFieldsRef.current = next;
+          syncFieldsToSession(next);
+          return next;
+        });
+      } else {
+        setDetailFields((prev) => {
+          if (!prev.some((f) => f.id === fieldId)) return prev;
+          const next = prev.map((f) => (f.id === fieldId ? { ...f, ...patch } : f));
+          detailFieldsRef.current = next;
+          syncDetailFieldsToSession(next);
+          return next;
+        });
+      }
+      opfsTrackerRef.current.signature = null;
+      if ('name' in patch || 'kind' in patch || 'attribute' in patch || 'hidden' in patch) {
+        setColumnsRevision((r) => r + 1);
+      }
     },
-    [syncFieldsToSession]
+    [opfsTrackerRef, syncDetailFieldsToSession, syncFieldsToSession]
+  );
+
+  const toggleFieldHidden = useCallback(
+    (fieldId: string) => {
+      const all = [...draftFieldsRef.current, ...detailFieldsRef.current];
+      const target = all.find((f) => f.id === fieldId);
+      if (!target) return;
+      const visibleCount = all.filter((f) => !f.hidden).length;
+      if (!target.hidden && visibleCount <= 1) {
+        setRunMessage((tr) => tr('messages.keepOneColumn'));
+        return;
+      }
+      const nextHidden = !target.hidden;
+      if (draftFieldsRef.current.some((f) => f.id === fieldId)) {
+        setDraftFields((prev) => {
+          const next = prev.map((f) => (f.id === fieldId ? { ...f, hidden: nextHidden || undefined } : f));
+          draftFieldsRef.current = next;
+          syncFieldsToSession(next);
+          return next;
+        });
+      } else {
+        setDetailFields((prev) => {
+          const next = prev.map((f) => (f.id === fieldId ? { ...f, hidden: nextHidden || undefined } : f));
+          detailFieldsRef.current = next;
+          syncDetailFieldsToSession(next);
+          return next;
+        });
+      }
+      opfsTrackerRef.current.signature = null;
+      setColumnsRevision((r) => r + 1);
+    },
+    [opfsTrackerRef, setRunMessage, syncDetailFieldsToSession, syncFieldsToSession]
+  );
+
+  const showAllFields = useCallback(() => {
+    setDraftFields((prev) => {
+      if (!prev.some((f) => f.hidden)) return prev;
+      const next = prev.map((f) => (f.hidden ? { ...f, hidden: undefined } : f));
+      draftFieldsRef.current = next;
+      syncFieldsToSession(next);
+      return next;
+    });
+    setDetailFields((prev) => {
+      if (!prev.some((f) => f.hidden)) return prev;
+      const next = prev.map((f) => (f.hidden ? { ...f, hidden: undefined } : f));
+      detailFieldsRef.current = next;
+      syncDetailFieldsToSession(next);
+      return next;
+    });
+    opfsTrackerRef.current.signature = null;
+    setColumnsRevision((r) => r + 1);
+  }, [opfsTrackerRef, syncDetailFieldsToSession, syncFieldsToSession]);
+
+  const reorderField = useCallback(
+    (fieldId: string, direction: 'up' | 'down') => {
+      const moveIn = (list: FieldDef[]): FieldDef[] | null => {
+        const idx = list.findIndex((f) => f.id === fieldId);
+        if (idx < 0) return null;
+        const swapWith = direction === 'up' ? idx - 1 : idx + 1;
+        if (swapWith < 0 || swapWith >= list.length) return null;
+        const copy = [...list];
+        const tmp = copy[idx];
+        copy[idx] = copy[swapWith];
+        copy[swapWith] = tmp;
+        return copy;
+      };
+      if (draftFieldsRef.current.some((f) => f.id === fieldId)) {
+        const moved = moveIn(draftFieldsRef.current);
+        if (!moved) return;
+        draftFieldsRef.current = moved;
+        setDraftFields(moved);
+        syncFieldsToSession(moved);
+      } else {
+        const moved = moveIn(detailFieldsRef.current);
+        if (!moved) return;
+        detailFieldsRef.current = moved;
+        setDetailFields(moved);
+        syncDetailFieldsToSession(moved);
+      }
+      opfsTrackerRef.current.signature = null;
+      setColumnsRevision((r) => r + 1);
+    },
+    [opfsTrackerRef, syncDetailFieldsToSession, syncFieldsToSession]
+  );
+
+  const addPickedListField = useCallback(
+    (picked: FieldDef): FieldDef => {
+      const existing = draftFieldsRef.current;
+      const usedIds = new Set(existing.map((f) => f.id));
+      const usedNames = new Set(existing.map((f) => (f.name || '').toLowerCase()));
+      let id = picked.id || uid();
+      let n = 2;
+      while (usedIds.has(id)) id = `${picked.id || 'col'}_${n++}`;
+      let name = picked.name || i18nInstance.t('grid.defaultColumnName', { index: existing.length + 1 });
+      const baseName = name;
+      let m = 2;
+      while (usedNames.has(name.toLowerCase())) name = `${baseName} ${m++}`;
+      const finalField: FieldDef = { ...picked, id, name };
+      const next = [...existing, finalField];
+      draftFieldsRef.current = next;
+      setDraftFields(next);
+      syncFieldsToSession(next);
+      opfsTrackerRef.current.signature = null;
+      setColumnsRevision((r) => r + 1);
+      return finalField;
+    },
+    [opfsTrackerRef, syncFieldsToSession]
   );
 
   const removeField = useCallback(
@@ -416,6 +560,10 @@ export function useFieldDrafts({
     syncFieldsToSession,
     renameField,
     updateField,
+    toggleFieldHidden,
+    showAllFields,
+    reorderField,
+    addPickedListField,
     removeField,
     addField,
     resetColumns,

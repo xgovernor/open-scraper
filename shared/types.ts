@@ -77,7 +77,9 @@ export type ColumnTransform =
   | { type: 'resolve-url' }
   | { type: 'affix'; prefix?: string; suffix?: string }
   | { type: 'email' }
-  | { type: 'phone'; country?: string; format?: PhoneOutputFormat };
+  | { type: 'phone'; country?: string; format?: PhoneOutputFormat }
+  | { type: 'case'; mode: 'lower' | 'upper' | 'title' }
+  | { type: 'replace'; search: string; replacement: string; caseSensitive?: boolean };
 
 export interface FieldDerivedFrom {
   sourceFieldId: string;
@@ -119,7 +121,7 @@ export interface RowCleaningConfig {
   dedupeFieldId: string;
 }
 
-export type DatasetExportFormat = 'csv' | 'xlsx' | 'jsonl';
+export type DatasetExportFormat = 'csv' | 'xlsx' | 'jsonl' | 'json';
 
 export type RecipeMatchKind = 'domain' | 'path-prefix' | 'url-pattern';
 
@@ -174,9 +176,32 @@ export interface SelectionPreview {
   pageTitle: string;
   frameId?: number;
   frameUrl?: string;
-  sourceKind?: 'dom' | 'shadow' | 'iframe' | 'embedded-json';
+  sourceKind?: 'dom' | 'shadow' | 'iframe' | 'embedded-json' | 'api-json';
   sourceDetail?: string;
   suggestedVirtualScroll?: boolean;
+  apiReplay?: ApiReplayConfig;
+}
+
+export interface ApiReplayConfig {
+  endpointUrl: string;
+  arrayPath: string;
+  method?: string;
+  cursorPath?: string;
+  cursorParam?: string;
+}
+
+export interface CapturedApiEndpoint {
+  id: string;
+  url: string;
+  method: string;
+  status: number;
+  contentType: string;
+  capturedAt: string;
+  itemCount: number;
+  arrayPath: string;
+  preview: SelectionPreview;
+  cursorPath?: string;
+  cursorParam?: string;
 }
 
 export interface SessionDraft {
@@ -250,6 +275,7 @@ export interface SessionConfig {
   dedupeKeyFieldId: string | null;
   config: CrawlConfig;
   detail?: DetailConfig;
+  apiReplay?: ApiReplayConfig;
 }
 
 export interface SessionTotals {
@@ -306,6 +332,10 @@ export interface PageExtraction {
 export type CsvDelimiter = ',' | ';' | '\t';
 export type SupportedLocale = 'en' | 'bn';
 export type LanguageSetting = 'auto' | SupportedLocale;
+export const AI_LANGUAGES = ['de', 'en', 'es', 'fr', 'ja'] as const;
+export type AiLanguage = (typeof AI_LANGUAGES)[number];
+export const VALID_GRID_PAGE_SIZES = [250, 500, 1000] as const;
+export type GridPageSize = (typeof VALID_GRID_PAGE_SIZES)[number];
 export type ThemeSetting = 'light' | 'dark';
 export type BlockReasonCode =
   | 'captcha'
@@ -331,11 +361,15 @@ export interface ExtensionSettings {
   blockHeavyAssets: boolean;
   enableFastFetch: boolean;
   enableBuiltInAiFallback: boolean;
+  aiInputLanguage: AiLanguage;
+  aiOutputLanguage: AiLanguage;
   stopOnBlock: boolean;
   sandboxIncognito: boolean;
   detailedLogging: boolean;
+  gridPageSize: GridPageSize;
   csvDelimiter: CsvDelimiter;
   csvIncludeBom: boolean;
+  csvFormulaGuard: boolean;
   includeSourceUrl: boolean;
   emptyCellValue: string;
 }
@@ -357,11 +391,15 @@ export const DEFAULT_EXTENSION_SETTINGS: ExtensionSettings = {
   blockHeavyAssets: true,
   enableFastFetch: true,
   enableBuiltInAiFallback: false,
+  aiInputLanguage: 'en',
+  aiOutputLanguage: 'en',
   stopOnBlock: true,
   sandboxIncognito: false,
   detailedLogging: false,
+  gridPageSize: 500,
   csvDelimiter: ',',
   csvIncludeBom: true,
+  csvFormulaGuard: false,
   includeSourceUrl: true,
   emptyCellValue: ''
 };

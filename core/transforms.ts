@@ -175,6 +175,23 @@ export function applyColumnTransform(
     case 'affix':
       return value ? `${transform.prefix ?? ''}${value}${transform.suffix ?? ''}` : '';
 
+    case 'case': {
+      if (transform.mode === 'lower') return value.toLowerCase();
+      if (transform.mode === 'upper') return value.toUpperCase();
+      return value.replace(/\b(\p{L})(\p{L}*)/gu, (_m, first: string, rest: string) => first.toUpperCase() + rest.toLowerCase());
+    }
+
+    case 'replace': {
+      const search = transform.search ?? '';
+      if (!search) return value;
+      const replacement = transform.replacement ?? '';
+      if (transform.caseSensitive) {
+        return value.split(search).join(replacement);
+      }
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return value.replace(new RegExp(escaped, 'gi'), () => replacement);
+    }
+
     default:
       return value;
   }
@@ -265,5 +282,9 @@ export function describeTransform(t: ColumnTransform): string {
       return 'Absolute URL';
     case 'affix':
       return `${t.prefix ?? ''}{value}${t.suffix ?? ''}`;
+    case 'case':
+      return t.mode === 'lower' ? 'lowercase' : t.mode === 'upper' ? 'UPPERCASE' : 'Title Case';
+    case 'replace':
+      return `Replace "${t.search}" -> "${t.replacement}"`;
   }
 }

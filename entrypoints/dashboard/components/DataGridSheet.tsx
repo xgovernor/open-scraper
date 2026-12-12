@@ -8,28 +8,41 @@ import {
   type GridOptions,
   type GridReadyEvent
 } from 'ag-grid-community';
+import type { BuiltInAiAvailability } from '../../../core/built-in-ai';
 import { cleanRowsPreview, isRowCleaningActive } from '../../../core/row-cleaning';
 import {
   ensureTransformParsersLoaded,
   subscribeTransformParsersLoaded
 } from '../../../core/transform-parsers';
 import { getVisibleFields, resolveFieldValue } from '../../../core/transforms';
-import type {
-  ColumnTransform,
-  FieldDef,
-  RowCleaningConfig,
-  ScrapedRow,
-  SelectionPreview,
-  SessionState,
-  SiteRecipe
+import {
+  VALID_GRID_PAGE_SIZES,
+  type AiLanguage,
+  type CapturedApiEndpoint,
+  type ColumnTransform,
+  type FieldDef,
+  type GridPageSize,
+  type RowCleaningConfig,
+  type ScrapedRow,
+  type SelectionPreview,
+  type SessionState,
+  type SiteRecipe
 } from '../../../shared/types';
-import type { ExportRunOptions } from '../engine/exporters';
+import type {
+  ExportRunOptions,
+  MediaZipExportOptions,
+  WebhookExportOptions
+} from '../engine/exporters';
 import { AG_GRID_LOCALE_BN } from '../i18n';
+import { ApiCapturePopover } from './ApiCapturePopover';
+import { ColumnManagerPopover } from './ColumnManagerPopover';
 import { EditableHeader } from './EditableHeader';
 import { GridCleaningBar } from './GridCleaningBar';
 import { AddColumnHeader, SerialSelectCell, SerialSelectHeader } from './GridSerialCells';
+import { MediaZipModal } from './MediaZipModal';
 import { PopupPanel } from './PopupPanel';
 import { TransformPopover } from './TransformPopover';
+import { WebhookExportModal } from './WebhookExportModal';
 
 const excelQuartzLightTheme = themeQuartz.withParams({
   spacing: 5,
@@ -81,6 +94,11 @@ interface DataGridSheetProps {
   rows: ScrapedRow[];
   totalCount: number;
   showingCollected: boolean;
+  currentPage: number;
+  pageSize: GridPageSize;
+  isLoadingPage?: boolean;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: GridPageSize) => void;
   isRunning: boolean;
   detectedCount: number;
   candidateIndex: number;
@@ -95,15 +113,24 @@ interface DataGridSheetProps {
   onDismissSuggestedRecipe: () => void;
   onRefreshPreview: () => void;
   onStartPicker: () => void;
+  onPickListColumn: () => void;
   onPickNext: () => void;
   onAddField: () => void;
   onResetColumns: () => void;
   onRenameField: (fieldId: string, name: string) => void;
+  onUpdateField: (fieldId: string, patch: Partial<FieldDef>) => void;
+  onToggleFieldHidden: (fieldId: string) => void;
+  onShowAllFields: () => void;
+  onReorderField: (fieldId: string, direction: 'up' | 'down') => void;
   onRemoveField: (fieldId: string) => void;
   onExportCsv: (opts?: ExportRunOptions) => void;
   onExportXlsx: (opts?: ExportRunOptions) => void;
   onExportJsonl: (opts?: ExportRunOptions) => void;
+  onExportJson: (opts?: ExportRunOptions) => void;
   onCopyAll: (opts?: ExportRunOptions) => void;
+  onCopyMarkdown: (opts?: ExportRunOptions) => void;
+  onExportMediaZip: (opts: MediaZipExportOptions) => Promise<{ downloaded: number; failed: number; total: number }>;
+  onSendWebhook: (opts: WebhookExportOptions) => Promise<{ sentRows: number; batches: number; lastStatus: number }>;
   onExportSelected: (selectedRows: ScrapedRow[]) => void;
   onCopySelected: (selectedRows: ScrapedRow[]) => void;
   onDeleteSelected: (selectedIndices: number[]) => Promise<void>;
@@ -114,6 +141,23 @@ interface DataGridSheetProps {
     columnNames: string[],
     hideOriginal: boolean
   ) => void;
+  builtInAiAvailability: BuiltInAiAvailability;
+  isBuiltInAiDownloading: boolean;
+  builtInAiProgress: number | null;
+  aiOutputLanguage: AiLanguage;
+  onDownloadBuiltInAi: () => void;
+  onEnrichColumnWithAi: (
+    sourceFieldId: string,
+    newColumnName: string,
+    instruction: string,
+    onProgress: (completed: number, total: number) => void,
+    signal: AbortSignal
+  ) => Promise<void>;
+  apiCaptureEnabled: boolean;
+  capturedApis: CapturedApiEndpoint[];
+  onToggleApiCapture: () => void;
+  onSelectCapturedApi: (endpoint: CapturedApiEndpoint) => void;
+  onClearCapturedApis: () => void;
 }
 
 export const DataGridSheet: React.FC<DataGridSheetProps> = ({
@@ -125,6 +169,11 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   rows,
   totalCount,
   showingCollected,
+  currentPage,
+  pageSize,
+  isLoadingPage = false,
+  onPageChange,
+  onPageSizeChange,
   isRunning,
   detectedCount,
   candidateIndex,
@@ -139,26 +188,52 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   onDismissSuggestedRecipe,
   onRefreshPreview,
   onStartPicker,
+  onPickListColumn,
   onPickNext,
   onAddField,
   onResetColumns,
   onRenameField,
+  onUpdateField,
+  onToggleFieldHidden,
+  onShowAllFields,
+  onReorderField,
   onRemoveField,
   onExportCsv,
   onExportXlsx,
   onExportJsonl,
+  onExportJson,
   onCopyAll,
+  onCopyMarkdown,
+  onExportMediaZip,
+  onSendWebhook,
   onExportSelected,
   onCopySelected,
   onDeleteSelected,
   onUpdateFieldTransforms,
-  onSplitFieldIntoColumns
+  onSplitFieldIntoColumns,
+  builtInAiAvailability,
+  isBuiltInAiDownloading,
+  builtInAiProgress,
+  aiOutputLanguage,
+  onDownloadBuiltInAi,
+  onEnrichColumnWithAi,
+  apiCaptureEnabled,
+  capturedApis,
+  onToggleApiCapture,
+  onSelectCapturedApi,
+  onClearCapturedApis
 }) => {
   const { t, i18n } = useTranslation();
   const [panelHeight, setPanelHeight] = useState<number | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportAnchorEl, setExportAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [mediaZipOpen, setMediaZipOpen] = useState(false);
+  const [webhookOpen, setWebhookOpen] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [columnsAnchorEl, setColumnsAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [apiCaptureOpen, setApiCaptureOpen] = useState(false);
+  const [apiCaptureAnchorEl, setApiCaptureAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [transformTarget, setTransformTarget] = useState<{ fieldId: string; anchorEl: HTMLElement } | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const [parserTick, setParserTick] = useState(0);
@@ -227,13 +302,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
   const buildFilteredExportOptions = useCallback((): ExportRunOptions | undefined => {
     const api = gridApiRef.current;
     if (!hasAgColumnFilter || !api) return undefined;
+    const filterModel = api.getFilterModel();
     const visible: ScrapedRow[] = [];
     api.forEachNodeAfterFilterAndSort((node) => {
       if (!node.group && node.data) {
         visible.push(node.data);
       }
     });
-    return { gridFilteredRows: visible };
+    return {
+      gridFilteredRows: visible,
+      agFilterModel: filterModel && Object.keys(filterModel).length > 0 ? filterModel : null
+    };
   }, [hasAgColumnFilter]);
 
   const handleClearSelection = useCallback(() => {
@@ -326,6 +405,12 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           ? t('grid.sourceKinds.embeddedJsonNamed', { framework: currentPreview.sourceDetail })
           : t('grid.sourceKinds.embeddedJson')
       );
+    } else if (currentPreview?.sourceKind === 'api-json') {
+      inlineMetaParts.push(
+        currentPreview.sourceDetail
+          ? t('grid.sourceKinds.apiJsonNamed', { endpoint: currentPreview.sourceDetail })
+          : t('grid.sourceKinds.apiJson')
+      );
     }
   }
   if (draftFields.some((f) => (f.transforms && f.transforms.length > 0) || Boolean(f.derivedFrom))) {
@@ -373,7 +458,11 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
       suppressMovable: true,
       cellClass: 'ag-row-num-cell',
       headerClass: 'ag-row-num-header',
-      valueGetter: (params) => (params.node?.rowIndex != null ? params.node.rowIndex + 1 : '')
+      valueGetter: (params) => {
+        if (params.node?.rowIndex == null) return '';
+        const baseOffset = showingCollected && !isRunning ? (currentPage - 1) * pageSize : 0;
+        return baseOffset + params.node.rowIndex + 1;
+      }
     };
 
     const dataCols: ColDef<ScrapedRow>[] = visibleFields.map((field) => {
@@ -430,7 +519,7 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
 
     return [rowNumCol, ...dataCols, addColDef];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fieldIdsKey, transformsKey, columnsRevision, parserTick, baseUrl, onRenameField, onRemoveField, onAddField]);
+  }, [fieldIdsKey, transformsKey, columnsRevision, parserTick, baseUrl, currentPage, pageSize, showingCollected, isRunning, onRenameField, onRemoveField, onAddField]);
 
   const defaultColDef = useMemo<ColDef<ScrapedRow>>(
     () => ({
@@ -562,6 +651,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               >
                 {t('hero.pickElement')}
               </button>
+              {currentPreview && currentPreview.sourceKind !== 'embedded-json' && currentPreview.sourceKind !== 'api-json' && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  disabled={isRunning}
+                  title={t('grid.pickColumnTitle')}
+                  onClick={onPickListColumn}
+                >
+                  {t('grid.pickColumn')}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -569,6 +669,21 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                 onClick={onPickNext}
               >
                 {t('hero.locateNext')}
+              </button>
+              <button
+                ref={setApiCaptureAnchorEl}
+                type="button"
+                className={`btn btn-sm tabular-nums ${apiCaptureEnabled ? 'btn-primary' : 'btn-ghost'}`}
+                aria-haspopup="dialog"
+                aria-expanded={apiCaptureOpen}
+                title={t('grid.apiCapture.buttonTitle')}
+                onClick={() => setApiCaptureOpen((prev) => !prev)}
+              >
+                {capturedApis.length > 0
+                  ? t('grid.apiCapture.buttonCount', { count: capturedApis.length })
+                  : apiCaptureEnabled
+                    ? t('grid.apiCapture.buttonLive')
+                    : t('grid.apiCapture.button')}
               </button>
               <button
                 type="button"
@@ -582,12 +697,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
             </>
           )}
           <button
+            ref={setColumnsAnchorEl}
             type="button"
-            className="btn btn-sm btn-ghost"
-            title={t('grid.resetColumnsTitle')}
-            onClick={onResetColumns}
+            className="btn btn-sm btn-ghost tabular-nums"
+            aria-haspopup="dialog"
+            aria-expanded={columnsOpen}
+            title={t('grid.columnsManager.buttonTitle')}
+            onClick={() => setColumnsOpen((prev) => !prev)}
           >
-            {t('grid.resetColumns')}
+            {visibleFields.length < draftFields.length
+              ? t('grid.columnsManager.buttonCount', { visible: visibleFields.length, total: draftFields.length })
+              : t('grid.columnsManager.button')}
           </button>
 
           {selectedCount > 0 && (
@@ -697,6 +817,17 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               >
                 {t('grid.exportJsonl')}
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportJson(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.exportJson')}
+              </button>
               <div className="export-menu-divider" role="separator" />
               <button
                 type="button"
@@ -708,6 +839,40 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
                 }}
               >
                 {t('grid.copy')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  onCopyMarkdown(buildFilteredExportOptions());
+                }}
+              >
+                {t('grid.copyMarkdown')}
+              </button>
+              <div className="export-menu-divider" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  setMediaZipOpen(true);
+                }}
+              >
+                {t('grid.exportMediaZip')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="export-menu-item"
+                onClick={() => {
+                  setExportOpen(false);
+                  setWebhookOpen(true);
+                }}
+              >
+                {t('grid.sendWebhook')}
               </button>
               {filtersActive && (
                 <>
@@ -756,8 +921,8 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
           )}
         </div>
       ) : (
-        <div className="ag-grid-full-wrap">
-          <div className="ag-grid-inner">
+        <div className="ag-grid-full-wrap flex flex-col">
+          <div className="ag-grid-inner flex-1 min-h-0">
             <AgGridReact<ScrapedRow>
               theme={themeMode === 'dark' ? excelQuartzDarkTheme : excelQuartzLightTheme}
               rowData={cleanedResult.rows}
@@ -772,19 +937,151 @@ export const DataGridSheet: React.FC<DataGridSheetProps> = ({
               overlayNoRowsTemplate={`<span class='muted'>${t('grid.noRowsOverlay')}</span>`}
             />
           </div>
+          {showingCollected && totalCount > 0 && (() => {
+            const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+            const safePage = Math.max(1, Math.min(currentPage, totalPages));
+            const rangeStart = isRunning
+              ? Math.max(1, totalCount - rows.length + 1)
+              : Math.min(totalCount, (safePage - 1) * pageSize + 1);
+            const rangeEnd = isRunning
+              ? totalCount
+              : Math.min(totalCount, rangeStart + Math.max(0, rows.length - 1));
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--panel-muted)] px-3 py-1.5 text-xs text-[var(--muted)]">
+                <span className="tabular-nums">
+                  {t('grid.pagination.showingRange', {
+                    start: rangeStart.toLocaleString(),
+                    end: rangeEnd.toLocaleString(),
+                    total: totalCount.toLocaleString()
+                  })}
+                </span>
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-1.5">
+                    <span>{t('grid.pagination.pageSize')}</span>
+                    <select
+                      className="select !h-7 !min-w-0 !px-2 !py-0 text-xs tabular-nums"
+                      aria-label={t('grid.pagination.pageSize')}
+                      disabled={isRunning || isLoadingPage}
+                      value={pageSize}
+                      onChange={(e) => onPageSizeChange(Number(e.target.value) as GridPageSize)}
+                    >
+                      {VALID_GRID_PAGE_SIZES.map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {totalPages > 1 && (
+                    <div className="flex items-center gap-1" role="navigation" aria-label={t('grid.pagination.aria')}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost !px-2 tabular-nums"
+                        disabled={isRunning || isLoadingPage || safePage <= 1}
+                        title={t('grid.pagination.first')}
+                        onClick={() => onPageChange(1)}
+                      >
+                        «
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost !px-2"
+                        disabled={isRunning || isLoadingPage || safePage <= 1}
+                        title={t('grid.pagination.prev')}
+                        onClick={() => onPageChange(safePage - 1)}
+                      >
+                        {t('grid.pagination.prev')}
+                      </button>
+                      <span className="px-1.5 font-medium text-[var(--text)] tabular-nums">
+                        {t('grid.pagination.pageOf', { page: safePage, totalPages })}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost !px-2"
+                        disabled={isRunning || isLoadingPage || safePage >= totalPages}
+                        title={t('grid.pagination.next')}
+                        onClick={() => onPageChange(safePage + 1)}
+                      >
+                        {t('grid.pagination.next')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost !px-2 tabular-nums"
+                        disabled={isRunning || isLoadingPage || safePage >= totalPages}
+                        title={t('grid.pagination.last')}
+                        onClick={() => onPageChange(totalPages)}
+                      >
+                        »
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
+      <ColumnManagerPopover
+        open={columnsOpen}
+        anchorEl={columnsAnchorEl}
+        fields={draftFields}
+        isRunning={isRunning}
+        canPickColumn={Boolean(
+          !viewingSavedSession &&
+            currentPreview &&
+            currentPreview.sourceKind !== 'embedded-json' &&
+            currentPreview.sourceKind !== 'api-json'
+        )}
+        onToggleHidden={onToggleFieldHidden}
+        onShowAll={onShowAllFields}
+        onReorder={onReorderField}
+        onUpdateField={onUpdateField}
+        onPickColumn={onPickListColumn}
+        onAddField={onAddField}
+        onResetColumns={onResetColumns}
+        onClose={() => setColumnsOpen(false)}
+      />
+      <ApiCapturePopover
+        open={apiCaptureOpen}
+        anchorEl={apiCaptureAnchorEl}
+        enabled={apiCaptureEnabled}
+        endpoints={capturedApis}
+        isRunning={isRunning}
+        onToggleCapture={onToggleApiCapture}
+        onSelectEndpoint={onSelectCapturedApi}
+        onClear={onClearCapturedApis}
+        onClose={() => setApiCaptureOpen(false)}
+      />
       {activeTransformField && transformTarget && (
         <TransformPopover
           field={activeTransformField}
           anchorEl={transformTarget.anchorEl}
           sampleValue={sampleTransformValue}
           baseUrl={baseUrl}
+          builtInAiAvailability={builtInAiAvailability}
+          isBuiltInAiDownloading={isBuiltInAiDownloading}
+          builtInAiProgress={builtInAiProgress}
+          aiOutputLanguage={aiOutputLanguage}
+          onDownloadBuiltInAi={onDownloadBuiltInAi}
+          onEnrichColumnWithAi={onEnrichColumnWithAi}
           onUpdateTransforms={onUpdateFieldTransforms}
           onSplitIntoColumns={onSplitFieldIntoColumns}
           onClose={handleCloseTransform}
         />
       )}
+      <MediaZipModal
+        open={mediaZipOpen}
+        fields={draftFields}
+        runOpts={buildFilteredExportOptions()}
+        onExportMediaZip={onExportMediaZip}
+        onClose={() => setMediaZipOpen(false)}
+      />
+      <WebhookExportModal
+        open={webhookOpen}
+        runOpts={buildFilteredExportOptions()}
+        onSendWebhook={onSendWebhook}
+        onClose={() => setWebhookOpen(false)}
+      />
     </section>
   );
 };

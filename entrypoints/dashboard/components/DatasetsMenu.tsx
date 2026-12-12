@@ -203,7 +203,7 @@ export const DatasetsMenu: React.FC<DatasetsMenuProps> = ({
                     </button>
 
                     <div className="datasets-item-actions">
-                      {(['csv', 'xlsx', 'jsonl'] as DatasetExportFormat[]).map((fmt) => (
+                      {(['csv', 'xlsx', 'json', 'jsonl'] as DatasetExportFormat[]).map((fmt) => (
                         <button
                           key={fmt}
                           type="button"

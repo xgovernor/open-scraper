@@ -31,6 +31,75 @@ function getElementByRelativeSelector(item: Element, field: FieldDef): Element |
   return null;
 }
 
+function pickLargestSrcsetCandidate(srcset: string | null | undefined): string {
+  if (!srcset) return '';
+  let bestUrl = '';
+  let bestScore = -1;
+  for (const part of srcset.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const tokens = trimmed.split(/\s+/);
+    const url = tokens[0];
+    if (!url || url.startsWith('data:image/svg') || url.startsWith('data:image/gif')) continue;
+    const descriptor = tokens[1] || '';
+    let score = 0;
+    if (descriptor.endsWith('w')) {
+      score = parseFloat(descriptor) || 0;
+    } else if (descriptor.endsWith('x')) {
+      score = (parseFloat(descriptor) || 1) * 1000;
+    } else {
+      score = 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestUrl = url;
+    }
+  }
+  return bestUrl;
+}
+
+function isPlaceholderImageSrc(src: string | null | undefined): boolean {
+  if (!src) return true;
+  const s = src.trim().toLowerCase();
+  return !s || s === 'about:blank' || s.startsWith('data:image/svg+xml') || s.startsWith('data:image/gif');
+}
+
+export function extractImageUrl(el: Element): string {
+  const lazyAttrs = ['data-src', 'data-lazy-src', 'data-original', 'data-lazyload', 'data-url'];
+  for (const attr of lazyAttrs) {
+    const val = el.getAttribute(attr)?.trim();
+    if (val && !isPlaceholderImageSrc(val)) return val;
+  }
+
+  const dataSrcset = pickLargestSrcsetCandidate(el.getAttribute('data-srcset'));
+  if (dataSrcset) return dataSrcset;
+
+  const directSrcAttr = el.getAttribute('src')?.trim() || '';
+  if (directSrcAttr && !isPlaceholderImageSrc(directSrcAttr)) {
+    return directSrcAttr;
+  }
+
+  const srcsetUrl = pickLargestSrcsetCandidate(el.getAttribute('srcset'));
+  if (srcsetUrl) return srcsetUrl;
+
+  const parent = el.parentElement;
+  if (parent && parent.tagName.toLowerCase() === 'picture') {
+    const sources = Array.from(parent.querySelectorAll('source'));
+    for (const source of sources) {
+      const candidate =
+        pickLargestSrcsetCandidate(source.getAttribute('data-srcset')) ||
+        pickLargestSrcsetCandidate(source.getAttribute('srcset'));
+      if (candidate) return candidate;
+    }
+  }
+
+  const imgEl = el as HTMLImageElement;
+  if (imgEl.currentSrc && !isPlaceholderImageSrc(imgEl.currentSrc)) {
+    return imgEl.currentSrc;
+  }
+  return directSrcAttr || imgEl.src || '';
+}
+
 export function extractFieldValue(item: Element, field: FieldDef): string {
   const el = getElementByRelativeSelector(item, field);
   if (!el) return '';
@@ -40,7 +109,7 @@ export function extractFieldValue(item: Element, field: FieldDef): string {
     case 'link':
       return (el as HTMLAnchorElement).getAttribute('href') || (el as HTMLAnchorElement).href || '';
     case 'image':
-      return (el as HTMLImageElement).getAttribute('src') || (el as HTMLImageElement).src || '';
+      return extractImageUrl(el);
     case 'attribute':
       return normalizeText(field.attribute ? el.getAttribute(field.attribute) : null);
     default:

@@ -367,7 +367,7 @@ export async function runDetailSampling(ctx: DetailSamplingContext): Promise<voi
   const candidates: string[] = [];
   const seen = new Set<string>();
   for (const row of preview.rows) {
-    const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
+    const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl, draftFields);
     if (!url || seen.has(url)) continue;
     seen.add(url);
     candidates.push(url);

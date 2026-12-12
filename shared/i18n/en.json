@@ -156,7 +156,10 @@
     "grantSiteAccess": "Grant access to {{host}}",
     "grantSiteAccessGeneric": "Grant site access",
     "scanEmbeddedFrame": "Scan embedded frame ({{host}})",
-    "scanMainPage": "Back to main page"
+    "scanMainPage": "Back to main page",
+    "savedDraftAvailable": "Saved draft available: {{title}}",
+    "restoreDraft": "Restore draft",
+    "dismissDraft": "Dismiss"
   },
   "grid": {
     "addColumn": "Add new column",
@@ -171,9 +174,13 @@
       "shadow": "Shadow DOM",
       "iframe": "Iframe",
       "embeddedJson": "App JSON",
-      "embeddedJsonNamed": "{{framework}} state"
+      "embeddedJsonNamed": "{{framework}} state",
+      "apiJson": "API JSON",
+      "apiJsonNamed": "API: {{endpoint}}"
     },
     "transformedTag": "Transformed",
+    "pickColumn": "+ Pick column",
+    "pickColumnTitle": "Pick a new column directly inside an item on the page",
     "refresh": "↻ Refresh",
     "refreshTitle": "Refresh preview from page",
     "resetColumns": "Reset columns",
@@ -184,7 +191,11 @@
     "exportCsv": "CSV (.csv)",
     "exportExcel": "Excel (.xlsx)",
     "exportJsonl": "JSONL (.jsonl)",
+    "exportJson": "JSON array (.json)",
     "copy": "Copy to clipboard",
+    "copyMarkdown": "Copy Markdown table",
+    "exportMediaZip": "Download images (.zip)…",
+    "sendWebhook": "Send to Webhook…",
     "emptyNoTab": "Open an <strong>HTTP/HTTPS</strong> page in your browser, then click the OpenScrape icon.",
     "emptyNoPreview": "No repeating table or list detected. Click <strong>Pick element</strong> to select items manually.",
     "noRowsOverlay": "No rows extracted yet.",
@@ -216,12 +227,52 @@
       "emptyHidden": "{{count}} empty hidden",
       "filteredOut": "{{count}} filtered out"
     },
+    "columnsManager": {
+      "title": "Manage columns",
+      "button": "Columns",
+      "buttonCount": "Columns ({{visible}}/{{total}})",
+      "buttonTitle": "Show, hide, reorder, or pick columns",
+      "visibleSummary": "{{visible}} of {{total}} visible",
+      "showAll": "Show all",
+      "toggleVisibilityAria": "Toggle visibility for {{name}}",
+      "moveUp": "Move column up",
+      "moveDown": "Move column down",
+      "addBlank": "+ Blank column"
+    },
+    "pagination": {
+      "showingRange": "Showing {{start}}–{{end}} of {{total}} rows",
+      "pageSize": "Rows per page",
+      "aria": "Table pagination",
+      "first": "First page",
+      "prev": "Prev",
+      "next": "Next",
+      "last": "Last page",
+      "pageOf": "Page {{page}} of {{totalPages}}"
+    },
+    "apiCapture": {
+      "button": "API capture",
+      "buttonLive": "API capture (live)",
+      "buttonCount": "API ({{count}})",
+      "buttonTitle": "Capture JSON XHR/Fetch endpoints from the active tab",
+      "title": "JSON API capture",
+      "listening": "Listening",
+      "paused": "Paused",
+      "start": "Start capture",
+      "stop": "Stop capture",
+      "clear": "Clear",
+      "hint": "Turn on capture, then scroll, paginate, or interact with the page to detect JSON API responses.",
+      "emptyListening": "Listening for JSON responses on the active tab…",
+      "emptyIdle": "Start capture to detect XHR and Fetch JSON endpoints.",
+      "pathMeta": "Path: {{path}} · {{cols}} cols",
+      "cursorDetected": "Cursor"
+    },
     "transforms": {
       "buttonTitle": "Clean & transform column",
       "buttonAria": "Transform {{name}}",
       "title": "Transforms — {{name}}",
       "tabClean": "Clean",
       "tabSplitColumns": "Split column",
+      "tabAiEnrich": "AI Enrich",
       "typeLabel": "Transform type",
       "previewLabel": "Preview:",
       "addStep": "Add step",
@@ -229,6 +280,14 @@
       "patternPlaceholder": "Regex pattern",
       "groupPlaceholder": "Group (0)",
       "replacementPlaceholder": "Replacement",
+      "searchPlaceholder": "Find text",
+      "caseSensitive": "Match case",
+      "caseModeLabel": "Text case",
+      "caseModes": {
+        "title": "Title Case",
+        "lower": "lowercase",
+        "upper": "UPPERCASE"
+      },
       "separatorPlaceholder": "Separator",
       "indexPlaceholder": "Part index",
       "decimalsPlaceholder": "Decimals (optional)",
@@ -246,8 +305,23 @@
       "hideOriginalColumn": "Hide original column after splitting",
       "createSplitColumns": "Create {{count}} columns",
       "splitCreatedMessage": "Created {{count}} split columns.",
+      "aiPresets": {
+        "summarize": "Summarize",
+        "categorize": "Categorize",
+        "extractEntity": "Extract entity",
+        "translate": "Translate",
+        "normalize": "Normalize"
+      },
+      "aiNewColumnLabel": "New column name",
+      "aiInstructionLabel": "Instruction for Local AI",
+      "aiInstructionPlaceholder": "e.g., Extract the brand name or summarize in 5 words",
+      "aiProgress": "Processed {{completed}} of {{total}} rows…",
+      "aiRunBtn": "Enrich column",
+      "aiRunning": "Enriching…",
       "types": {
         "trim": "Trim whitespace",
+        "case": "Change case",
+        "replace": "Find & replace",
         "regexExtract": "Regex extract",
         "regexReplace": "Regex replace",
         "split": "Split & pick",
@@ -258,6 +332,32 @@
         "resolveUrl": "Resolve URL",
         "affix": "Prefix / Suffix"
       }
+    }
+  },
+  "exportModals": {
+    "mediaZip": {
+      "title": "Download media as ZIP",
+      "urlColumn": "Image or media URL column",
+      "filenameColumn": "Filename column (optional)",
+      "filenameAuto": "Auto-numbered (001, 002, …)",
+      "maxFiles": "Maximum files (1–500)",
+      "progress": "Downloading {{done}} of {{total}} files…",
+      "failedCount": "{{count}} skipped/failed",
+      "downloadBtn": "Download ZIP",
+      "downloading": "Building ZIP…"
+    },
+    "webhook": {
+      "title": "Send rows to Webhook",
+      "urlLabel": "Webhook URL (HTTP/HTTPS)",
+      "batchSize": "Rows per request (1–500)",
+      "headersLabel": "Custom headers (optional)",
+      "addHeader": "+ Add header",
+      "progress": "Sent {{sent}} of {{total}} rows (batch {{batch}}/{{totalBatches}})…",
+      "testRow": "Test 1 row",
+      "sendBtn": "Send all rows",
+      "sending": "Sending…",
+      "testSuccess": "Test succeeded (HTTP {{status}}).",
+      "sentSuccess": "Sent {{rows}} rows in {{batches}} batch(es) (HTTP {{status}})."
     }
   },
   "settings": {
@@ -325,11 +425,22 @@
       "downloading": "downloading",
       "unavailable": "not supported in this browser"
     },
+    "aiInputLanguage": "AI input language",
+    "aiOutputLanguage": "AI output language",
+    "aiLanguagesHint": "Specifies supported Chrome Gemini Nano input/output language codes for extraction and enrichment.",
+    "aiLanguages": {
+      "de": "German (de)",
+      "en": "English (en)",
+      "es": "Spanish (es)",
+      "fr": "French (fr)",
+      "ja": "Japanese (ja)"
+    },
     "stopOnBlock": "Stop on CAPTCHA, access block, or login wall",
     "sandboxIncognito": "Scrape in incognito window (isolated session, no cookies)",
     "incognitoAllowed": "Incognito access: Allowed",
     "incognitoDisabled": "Incognito access: Disabled",
     "configureExtensions": "Configure in chrome://extensions",
+    "configureExtensionsFirefox": "Enable in about:addons",
     "exportGroup": "Export & Formatting",
     "csvDelimiter": "CSV delimiter",
     "delimiterComma": "Comma (,)",
@@ -338,6 +449,8 @@
     "emptyPlaceholderLabel": "Empty cell placeholder",
     "emptyPlaceholderInput": "Empty",
     "csvIncludeBom": "Include UTF-8 BOM in CSV (for Excel)",
+    "csvFormulaGuard": "Neutralize CSV spreadsheet formulas (=, +, -, @)",
+    "csvFormulaGuardHint": "Prefixes formula-like cells with an apostrophe to prevent Excel/Sheets formula injection.",
     "includeSourceUrl": "Include sourceUrl column",
     "loggingGroup": "Logging",
     "detailedLogging": "Enable detailed job logs",
@@ -363,6 +476,7 @@
     "logsDownloadFailed": "Download failed.",
     "storageGroup": "Local Storage",
     "storageSummary": "Stored locally: <strong>{{sessions}}</strong> {{sessionLabel}}, <strong>{{rows}}</strong> {{rowLabel}}.",
+    "storageQuotaUsage": "Browser storage used: {{used}} of {{quota}}",
     "clearHistoryHint": "Permanently deletes all saved sessions, rows, and logs from this browser.",
     "clearHistory": "Clear scrape history",
     "confirmClear": "Confirm clear",
@@ -406,6 +520,7 @@
     "promptNext": "OpenScrape: Click the \"Next\" button or link on the page (Esc to cancel).",
     "promptDetail": "OpenScrape: Click any value on this detail page to capture it as a column (Esc to cancel).",
     "promptAction": "OpenScrape: Click the button, overlay, or toggle to trigger before extracting (Esc to cancel).",
+    "promptColumn": "OpenScrape: Click any element inside a highlighted row to add it as a column (ArrowUp/Down to adjust, Esc to cancel).",
     "cancelled": "Selection cancelled."
   },
   "messages": {
@@ -511,7 +626,21 @@
     "siteAccessGranted": "Access granted for {{host}}.",
     "siteAccessRevoked": "Revoked access for {{host}}.",
     "siteAccessRevokedAll": "Revoked all persistent site permissions.",
-    "preActionAdded": "Added pre-extract action: {{label}}"
+    "preActionAdded": "Added pre-extract action: {{label}}",
+    "firefoxExtensionsHint": "Open about:addons → OpenScrape → Run in Private Windows to enable incognito scraping.",
+    "draftRestored": "Restored saved draft \"{{title}}\".",
+    "pickingListColumn": "Click any element inside a row on the page to add a column (Esc to cancel).",
+    "listColumnPicked": "Added column \"{{name}}\" ({{value}}).",
+    "apiCaptureStarted": "Listening for JSON API responses on the active tab…",
+    "apiCaptureStopped": "Paused JSON API capture.",
+    "apiEndpointSelected": "Loaded API endpoint ({{rows}}, {{columns}}).",
+    "completedList": "Finished: {{rows}} across {{pages}}.",
+    "exportedJson": "Exported JSON array ({{rows}}).",
+    "copiedMarkdown": "Copied Markdown table ({{rows}}) to clipboard.",
+    "mediaZipNoUrls": "No valid HTTP/HTTPS media URLs found in the selected column.",
+    "exportedMediaZip": "Downloaded ZIP with {{count}} file(s) ({{failed}} skipped).",
+    "webhookSent": "Sent {{rows}} in {{batches}} webhook batch(es).",
+    "aiEnrichedColumn": "Created AI column \"{{name}}\" ({{rows}})."
   },
   "background": {
     "unexpectedPageResponse": "Unexpected response from page script",

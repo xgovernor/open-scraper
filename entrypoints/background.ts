@@ -1,29 +1,50 @@
 import type {
   DashboardAssetBlockingResponse,
   DashboardAutoInspectResponse,
+  DashboardClearCapturedApisResponse,
+  DashboardClearDraftResponse,
   DashboardExtractPageResponse,
+  DashboardFetchBinaryResponse,
   DashboardGetActiveTabResponse,
+  DashboardGetCapturedApisResponse,
   DashboardGetDraftResponse,
   DashboardGetSettingsResponse,
   DashboardHighlightResponse,
   DashboardListFramesResponse,
   DashboardNavigateTabResponse,
   DashboardNextResponse,
+  DashboardOpenExtensionSettingsResponse,
   DashboardOpenTabResponse,
   DashboardPreviewSelectionResponse,
+  DashboardReplayApiFetchResponse,
   DashboardRunPreActionsResponse,
   DashboardSaveDraftResponse,
   DashboardSaveSettingsResponse,
+  DashboardSetApiCaptureResponse,
   DashboardToBackgroundMessage,
   DashboardVirtualScrollStepResponse
 } from '../shared/protocol';
 import { parsePermissionRequiredError, toOriginPattern } from '../shared/permissions';
 import type { ExtensionSettings, SessionDraft } from '../shared/types';
-import { sanitizeExtensionSettings } from '../shared/validate';
+import { isSafeHttpUrl, sanitizeExtensionSettings } from '../shared/validate';
 import { clearAllAssetBlocking, setTabAssetBlocking } from './background/asset-blocking';
 import { injectContentScript, listTabFrames, sendToTab } from './background/frames';
+import {
+  cleanupTabApiCapture,
+  clearCapturedApisForTab,
+  getCapturedApisForTab,
+  initNetworkCaptureListener,
+  replayApiFetchInTab,
+  setTabApiCapture
+} from './background/network-capture';
 import { clickNextInTab } from './background/next-click';
-import { startActionPicker, startDetailFieldPicker, startItemPicker, startNextPicker } from './background/picker-bridge';
+import {
+  startActionPicker,
+  startDetailFieldPicker,
+  startItemPicker,
+  startListColumnPicker,
+  startNextPicker
+} from './background/picker-bridge';
 import {
   LANDING_PATH,
   SETTINGS_KEY,
@@ -60,6 +81,11 @@ async function getDraft(): Promise<DashboardGetDraftResponse> {
   return { ok: true, value: { draft: draft ?? null } };
 }
 
+async function clearDraft(): Promise<DashboardClearDraftResponse> {
+  await storage.removeItem(DRAFT_KEY);
+  return { ok: true, value: { cleared: true } };
+}
+
 async function getSettings(): Promise<DashboardGetSettingsResponse> {
   const saved = await storage.getItem<Partial<ExtensionSettings>>(SETTINGS_KEY);
   const merged = sanitizeExtensionSettings(saved);
@@ -74,7 +100,49 @@ async function saveSettings(settings: ExtensionSettings): Promise<DashboardSaveS
   return { ok: true, value: { saved: true } };
 }
 
+const MAX_BINARY_FETCH_BYTES = 25 * 1024 * 1024;
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function fetchBinaryInBackground(url: string): Promise<DashboardFetchBinaryResponse> {
+  if (!isSafeHttpUrl(url)) {
+    return { ok: false, error: 'Unsupported URL protocol' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, credentials: 'omit' });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_BINARY_FETCH_BYTES) {
+      return { ok: false, error: 'File exceeds 25 MB limit' };
+    }
+    const bytes = new Uint8Array(buf);
+    return {
+      ok: true,
+      value: {
+        base64: uint8ToBase64(bytes),
+        contentType: res.headers.get('content-type') || 'application/octet-stream',
+        size: bytes.byteLength
+      }
+    };
+  } catch (error) {
+    return { ok: false, error: toErrorMessage(error) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default defineBackground(() => {
+  initNetworkCaptureListener();
+
   browser.runtime.onInstalled.addListener((details) => {
     if (details.reason !== 'install') return;
     void browser.tabs.create({ url: browser.runtime.getURL(LANDING_PATH) });
@@ -103,6 +171,7 @@ export default defineBackground(() => {
 
   browser.tabs.onRemoved.addListener((tabId) => {
     activeTabAuthorizedIds.delete(tabId);
+    cleanupTabApiCapture(tabId);
     if (getLastClickedTabId() === tabId) setLastClickedTabId(null);
     void setTabAssetBlocking(tabId, false);
   });
@@ -193,6 +262,16 @@ export default defineBackground(() => {
       case 'DASHBOARD_START_PICKER':
         if (!isFiniteNumber(m.tabId)) return { ok: false, error: 'Invalid tabId' };
         return startItemPicker(m.tabId, isFiniteNumber(m.frameId) ? m.frameId : undefined);
+
+      case 'DASHBOARD_PICK_LIST_COLUMN':
+        if (!isFiniteNumber(m.tabId) || !isStr(m.itemSelector)) return { ok: false, error: 'Invalid payload' };
+        return startListColumnPicker(
+          m.tabId,
+          m.itemSelector,
+          m.itemDna,
+          Array.isArray(m.existingFields) ? m.existingFields : undefined,
+          isFiniteNumber(m.frameId) ? m.frameId : undefined
+        );
 
       case 'DASHBOARD_PICK_NEXT':
         if (!isFiniteNumber(m.tabId)) return { ok: false, error: 'Invalid tabId' };
@@ -386,6 +465,9 @@ export default defineBackground(() => {
       case 'DASHBOARD_GET_DRAFT':
         return getDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetDraftResponse));
 
+      case 'DASHBOARD_CLEAR_DRAFT':
+        return clearDraft().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardClearDraftResponse));
+
       case 'DASHBOARD_GET_SETTINGS':
         return getSettings().catch((error) => ({ ok: false, error: toErrorMessage(error) } as DashboardGetSettingsResponse));
 
@@ -420,11 +502,59 @@ export default defineBackground(() => {
           .then((): DashboardAssetBlockingResponse => ({ ok: true, value: { active: false } }))
           .catch((error): DashboardAssetBlockingResponse => ({ ok: false, error: toErrorMessage(error) }));
 
-      case 'DASHBOARD_OPEN_EXTENSION_SETTINGS':
+      case 'DASHBOARD_OPEN_EXTENSION_SETTINGS': {
+        const isFirefox = browser.runtime.getURL('').startsWith('moz-extension://');
+        if (isFirefox) {
+          return Promise.resolve<DashboardOpenExtensionSettingsResponse>({
+            ok: true,
+            value: { opened: false, browser: 'firefox' }
+          });
+        }
         return browser.tabs
           .create({ url: `chrome://extensions/?id=${browser.runtime.id}` })
-          .then(() => ({ ok: true }))
-          .catch((error) => ({ ok: false, error: toErrorMessage(error) }));
+          .then((): DashboardOpenExtensionSettingsResponse => ({
+            ok: true,
+            value: { opened: true, browser: 'chrome' }
+          }))
+          .catch((error): DashboardOpenExtensionSettingsResponse => ({ ok: false, error: toErrorMessage(error) }));
+      }
+
+      case 'DASHBOARD_SET_API_CAPTURE':
+        if (!isFiniteNumber(m.tabId) || typeof m.enabled !== 'boolean') {
+          return { ok: false, error: 'Invalid payload' } as DashboardSetApiCaptureResponse;
+        }
+        return setTabApiCapture(m.tabId, m.enabled);
+
+      case 'DASHBOARD_GET_CAPTURED_APIS':
+        if (!isFiniteNumber(m.tabId)) {
+          return { ok: false, error: 'Invalid tabId' } as DashboardGetCapturedApisResponse;
+        }
+        return Promise.resolve<DashboardGetCapturedApisResponse>({
+          ok: true,
+          value: getCapturedApisForTab(m.tabId)
+        });
+
+      case 'DASHBOARD_CLEAR_CAPTURED_APIS':
+        if (!isFiniteNumber(m.tabId)) {
+          return { ok: false, error: 'Invalid tabId' } as DashboardClearCapturedApisResponse;
+        }
+        clearCapturedApisForTab(m.tabId);
+        return Promise.resolve<DashboardClearCapturedApisResponse>({
+          ok: true,
+          value: { cleared: true }
+        });
+
+      case 'DASHBOARD_REPLAY_API_FETCH':
+        if (!isFiniteNumber(m.tabId) || !isStr(m.url)) {
+          return { ok: false, error: 'Invalid payload' } as DashboardReplayApiFetchResponse;
+        }
+        return replayApiFetchInTab(m.tabId, m.url, isStr(m.method) ? m.method : 'GET');
+
+      case 'DASHBOARD_FETCH_BINARY':
+        if (!isStr(m.url)) {
+          return { ok: false, error: 'Invalid url' } as DashboardFetchBinaryResponse;
+        }
+        return fetchBinaryInBackground(m.url);
 
       default:
         return undefined;

@@ -80,6 +80,14 @@ export const App: React.FC = () => {
           selectedFrameId={engine.selectedFrameId}
           onScanEmbeddedFrame={(frame) => void engine.scanEmbeddedFrame(frame)}
           onResetToMainFrame={() => void engine.resetToMainFrame()}
+          savedDraft={engine.savedDraft}
+          onRestoreSavedDraft={() => void engine.restoreSavedDraft()}
+          onDismissSavedDraft={() => void engine.dismissSavedDraft()}
+          apiCaptureEnabled={engine.apiCaptureEnabled}
+          capturedApis={engine.capturedApis}
+          onToggleApiCapture={() => void engine.toggleApiCapture()}
+          onSelectCapturedApi={engine.selectCapturedApi}
+          onClearCapturedApis={() => void engine.clearCapturedApis()}
         />
       </div>
 
@@ -93,6 +101,11 @@ export const App: React.FC = () => {
           rows={engine.displayRows}
           totalCount={engine.totalCount}
           showingCollected={engine.showingCollected}
+          currentPage={engine.currentPage}
+          pageSize={engine.pageSize}
+          isLoadingPage={engine.isLoadingPage}
+          onPageChange={(page) => void engine.goToPage(page)}
+          onPageSizeChange={(size) => void engine.changePageSize(size)}
           isRunning={engine.isRunning}
           detectedCount={engine.detectedCandidates.length}
           candidateIndex={engine.candidateIndex}
@@ -107,20 +120,40 @@ export const App: React.FC = () => {
           onDismissSuggestedRecipe={engine.dismissSuggestedRecipe}
           onRefreshPreview={() => void engine.refreshPreview()}
           onStartPicker={() => void engine.startPicker()}
+          onPickListColumn={() => void engine.pickListColumn()}
           onPickNext={() => void engine.pickNextButton()}
           onAddField={engine.addField}
           onResetColumns={engine.resetColumns}
           onRenameField={engine.renameField}
+          onUpdateField={engine.updateField}
+          onToggleFieldHidden={engine.toggleFieldHidden}
+          onShowAllFields={engine.showAllFields}
+          onReorderField={engine.reorderField}
           onRemoveField={engine.removeField}
           onExportCsv={(opts) => void engine.exportCsv(opts)}
           onExportXlsx={(opts) => void engine.exportXlsx(opts)}
           onExportJsonl={(opts) => void engine.exportJsonl(opts)}
+          onExportJson={(opts) => void engine.exportJson(opts)}
           onCopyAll={(opts) => void engine.copyAll(opts)}
+          onCopyMarkdown={(opts) => void engine.copyMarkdown(opts)}
+          onExportMediaZip={engine.exportMediaZip}
+          onSendWebhook={engine.sendWebhook}
           onExportSelected={(selected) => engine.exportSelectedRows(selected)}
           onCopySelected={(selected) => void engine.copySelectedRows(selected)}
           onDeleteSelected={(indices) => engine.deleteSelectedRows(indices)}
           onUpdateFieldTransforms={engine.updateFieldTransforms}
           onSplitFieldIntoColumns={engine.splitFieldIntoColumns}
+          builtInAiAvailability={engine.builtInAiAvailability}
+          isBuiltInAiDownloading={engine.isBuiltInAiDownloading}
+          builtInAiProgress={engine.builtInAiProgress}
+          aiOutputLanguage={engine.extensionSettings.aiOutputLanguage ?? 'en'}
+          onDownloadBuiltInAi={() => void engine.downloadBuiltInAi()}
+          onEnrichColumnWithAi={engine.enrichColumnWithAi}
+          apiCaptureEnabled={engine.apiCaptureEnabled}
+          capturedApis={engine.capturedApis}
+          onToggleApiCapture={() => void engine.toggleApiCapture()}
+          onSelectCapturedApi={engine.selectCapturedApi}
+          onClearCapturedApis={() => void engine.clearCapturedApis()}
         />
       )}
 

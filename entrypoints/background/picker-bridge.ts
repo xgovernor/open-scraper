@@ -5,16 +5,18 @@ import {
   type ContentPickerResultMessage,
   type DashboardPickActionResponse,
   type DashboardPickDetailFieldResponse,
+  type DashboardPickListColumnResponse,
   type DashboardPickNextResponse,
   type DashboardStartPickerResponse,
   type Result
 } from '../../shared/protocol';
+import type { ContainerDna, FieldDef } from '../../shared/types';
 import { sendToTab } from './frames';
 import { bgT, focusDashboardWindow, focusTab, toErrorMessage } from './tab-ops';
 
 async function runPicker<T>(
   tabId: number,
-  mode: 'item' | 'next' | 'detail' | 'action',
+  mode: 'item' | 'next' | 'detail' | 'action' | 'column',
   contentMessage: BackgroundToContentMessage,
   timeoutErrorKey: string,
   mapSuccess: (message: Extract<ContentPickerResultMessage, { ok: true }>, senderFrameId?: number) => T | null,
@@ -124,6 +126,24 @@ export async function startActionPicker(tabId: number, frameId?: number): Promis
       msg.actionSelector
         ? { selector: msg.actionSelector, dna: msg.actionDna, label: msg.actionLabel ?? 'Click' }
         : null,
+    frameId
+  );
+}
+
+export async function startListColumnPicker(
+  tabId: number,
+  itemSelector: string,
+  itemDna?: ContainerDna,
+  existingFields?: FieldDef[],
+  frameId?: number
+): Promise<DashboardPickListColumnResponse> {
+  const promptText = await bgT('picker.promptColumn');
+  return runPicker(
+    tabId,
+    'column',
+    { type: 'CONTENT_PICK_LIST_COLUMN', itemSelector, itemDna, existingFields, promptText },
+    'background.itemPickerTimeout',
+    (msg) => (msg.detailField ? { field: msg.detailField, sampleValue: msg.sampleValue ?? '' } : null),
     frameId
   );
 }

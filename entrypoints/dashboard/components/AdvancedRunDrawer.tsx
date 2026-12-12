@@ -346,12 +346,12 @@ export const AdvancedRunDrawer: React.FC<AdvancedRunDrawerProps> = ({
           <details className="details" open>
             <summary>{t('hero.advanced.detailColumnsSummary', { count: detailFields.length })}</summary>
             <div className="details-body">
-              <div style={{display:'flex', gap:8, alignItems:'center', flexWrap:'wrap'}}>
+              <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onSampleDetails} disabled={isRunning || isSamplingDetails || !currentPreview || !settings.detailUrlFieldId}>{t('hero.advanced.generateDetailColumns')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => onPickDetailField()} disabled={isRunning || isSamplingDetails}>{t('hero.advanced.pickDetailField')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onAddDetailField} disabled={isRunning}>{t('hero.advanced.addDetailColumn')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDetailFields} disabled={isRunning}>{t('hero.advanced.clearDetailColumns')}</button>
-                <span className="muted" style={{fontSize:12}}>{t('hero.advanced.detailSampleHint', { count: settings.detailSampleCount })}</span>
+                <span className="muted text-xs">{t('hero.advanced.detailSampleHint', { count: settings.detailSampleCount })}</span>
               </div>
               <div className="row-actions">
                 <label className="setting-check">

@@ -190,6 +190,53 @@ export async function getSessionRows(sessionId: string, limit = 100): Promise<St
   return rows.reverse();
 }
 
+/**
+ * Fetches a 1-indexed page of rows for a session in ascending page order
+ * using a single IndexedDB cursor with `cursor.advance(offset)`.
+ */
+export async function getSessionRowsPage(
+  sessionId: string,
+  page: number,
+  pageSize: number
+): Promise<StoredRow[]> {
+  const safePage = Math.max(1, Math.floor(Number.isFinite(page) ? page : 1));
+  const safePageSize = Math.max(1, Math.floor(Number.isFinite(pageSize) ? pageSize : 500));
+  const offset = (safePage - 1) * safePageSize;
+
+  const db = await openDb();
+  const tx = db.transaction('rows', 'readonly');
+  const index = tx.objectStore('rows').index('by_session_page');
+  const rows: StoredRow[] = [];
+  const range = IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER]);
+
+  await new Promise<void>((resolve, reject) => {
+    let advanced = offset === 0;
+    const reqCursor = index.openCursor(range, 'next');
+    reqCursor.onsuccess = () => {
+      const cursor = reqCursor.result;
+      if (!cursor || rows.length >= safePageSize) {
+        resolve();
+        return;
+      }
+      if (!advanced) {
+        advanced = true;
+        cursor.advance(offset);
+        return;
+      }
+      rows.push(cursor.value as StoredRow);
+      if (rows.length >= safePageSize) {
+        resolve();
+        return;
+      }
+      cursor.continue();
+    };
+    reqCursor.onerror = () => reject(reqCursor.error ?? new Error('Cursor failed'));
+  });
+
+  await txDone(tx);
+  return rows;
+}
+
 export async function getAllSessionRows(sessionId: string): Promise<StoredRow[]> {
   const db = await openDb();
   const tx = db.transaction('rows', 'readonly');
@@ -304,19 +351,32 @@ export async function putRows(rows: StoredRow[]): Promise<void> {
   await txDone(tx);
 }
 
+const rowSizeEncoder = new TextEncoder();
+
 export async function deleteSessionRowsByFingerprints(
   sessionId: string,
   fingerprints: string[]
-): Promise<number> {
-  if (fingerprints.length === 0) return 0;
+): Promise<{ deletedCount: number; deletedBytes: number }> {
+  if (fingerprints.length === 0) return { deletedCount: 0, deletedBytes: 0 };
   const db = await openDb();
   const tx = db.transaction('rows', 'readwrite');
   const store = tx.objectStore('rows');
+  let deletedCount = 0;
+  let deletedBytes = 0;
   for (const fp of fingerprints) {
-    store.delete([sessionId, fp]);
+    const existing = (await req(store.get([sessionId, fp]))) as StoredRow | undefined;
+    if (existing) {
+      deletedCount++;
+      try {
+        deletedBytes += rowSizeEncoder.encode(JSON.stringify(existing)).byteLength;
+      } catch {
+        // ignore serialization error
+      }
+      store.delete([sessionId, fp]);
+    }
   }
   await txDone(tx);
-  return fingerprints.length;
+  return { deletedCount, deletedBytes };
 }
 
 export async function countSessionRows(sessionId: string): Promise<number> {

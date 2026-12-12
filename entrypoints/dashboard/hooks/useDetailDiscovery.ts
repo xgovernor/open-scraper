@@ -76,7 +76,7 @@ export function useDetailDiscovery({
     const sampleUrls: Array<string | undefined | null> = [tab.url, preview.pageUrl];
     if (detailUrlFieldId) {
       for (const row of preview.rows) {
-        sampleUrls.push(getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl));
+        sampleUrls.push(getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl, draftFieldsRef.current));
       }
     }
     const granted = await ensureOriginsOnGesture(sampleUrls, preview.pageUrl);
@@ -132,7 +132,7 @@ export function useDetailDiscovery({
       let sampleUrl: string | null = null;
       if (preview && detailUrlFieldId) {
         for (const row of preview.rows) {
-          const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl);
+          const url = getRowDetailUrl(row, detailUrlFieldId, preview.pageUrl, draftFieldsRef.current);
           if (url) {
             sampleUrl = url;
             break;
